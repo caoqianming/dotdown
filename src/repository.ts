@@ -71,7 +71,6 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
   const commitActions = get("git-commit-actions");
   const diffContent = get("git-content");
   const gitBadge = get("git-badge");
-  const gitStatus = get("status-git");
   const rail = { explorer: get("btn-repository"), scm: get("btn-source-control") };
   const projects = new Map<string, Project>();
   let activeProject: Project | undefined;
@@ -501,9 +500,6 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
       info.title = repo.root;
       gitBadge.hidden = !repo.changes.length;
       gitBadge.textContent = repo.changes.length > 99 ? "99+" : String(repo.changes.length);
-      gitStatus.textContent = `⑂ ${repo.branch}`;
-      gitStatus.title = `${basename(project.root)} · ${repo.branch}（打开源代码管理）`;
-      gitStatus.hidden = false;
       renderGit(repo);
       historyHasMore = !!repo.head;
       if (historyHasMore) startHistory();
@@ -514,7 +510,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
       changes.replaceChildren();
       info.textContent = String(error).includes("not a git repository") ? "当前文件夹不是 Git 仓库" : `无法读取 Git：${String(error)}`;
       info.title = "";
-      gitBadge.hidden = gitStatus.hidden = true;
+      gitBadge.hidden = true;
     }
   }
 
@@ -561,7 +557,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     changes.replaceChildren();
     info.textContent = "";
     info.title = "";
-    gitBadge.hidden = gitStatus.hidden = true;
+    gitBadge.hidden = true;
     scm.scrollTop = 0;
     renderProjectPicker();
     renderFiles();
@@ -638,7 +634,6 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
   for (const name of ["explorer", "scm"] as const) {
     rail[name].addEventListener("click", () => setView(view === name ? null : name));
   }
-  gitStatus.addEventListener("click", () => setView("scm"));
   projectPicker.addEventListener("change", () => selectProject(projects.get(projectPicker.value)));
   historyGroup.addEventListener("toggle", startHistory);
   historyMore.addEventListener("click", () => void loadHistory());

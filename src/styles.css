@@ -1464,7 +1464,7 @@ body.is-resizing {
 .diff-meta { color: var(--muted); }
 
 .statusbar { gap: 8px; min-height: 25px; padding: 0 10px; background: var(--workbench-chrome); }
-.status-git, .status-update {
+.status-update {
   max-width: min(50vw, 350px);
   padding: 3px 5px;
   border: 0;
@@ -1477,8 +1477,7 @@ body.is-resizing {
   white-space: nowrap;
   cursor: pointer;
 }
-.status-git { margin-inline-end: auto; }
-.status-git:hover, .status-update:hover { background: var(--hover); }
+.status-update:hover { background: var(--hover); }
 .about-update { flex-wrap: wrap; }
 @media (max-width: 950px) {
   .toolbar { flex-wrap: wrap; gap: 3px; }
