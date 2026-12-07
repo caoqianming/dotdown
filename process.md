@@ -6,13 +6,11 @@
 
 ## 2026-12-07
 
-### 开发中：终端会话编号与面板图标
+### 已发布：v0.10.0（GitHub + Gitee，终端会话与顶部更新按钮）
 
 - 新会话优先复用当前项目的空号。终端标题栏使用统一的线条图标，收起后可通过向上箭头恢复当前会话。
-
-### 开发中：顶部更新按钮
-
 - 自动检查覆盖启动、恢复联网和应用持续运行的场景。顶部工具栏显示下载进度，安装包就绪后可直接点击「更新并重启」。
+- 9 项前端测试和 7 项 Rust 测试通过。两端最新版接口均返回 v0.10.0，公开下载的 Windows x64 安装包与免安装版均已通过 SHA-256 校验。[GitHub](https://github.com/caoqianming/dotdown/releases/tag/v0.10.0) · [Gitee](https://gitee.com/caoqianming/dotdown/releases/tag/v0.10.0)
 
 ### 已发布：v0.9.0（GitHub + Gitee，多会话项目终端）
 
