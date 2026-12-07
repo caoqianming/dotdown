@@ -1497,16 +1497,69 @@ body.is-resizing {
 #project-terminal header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 3px 10px;
+  gap: 8px;
+  padding: 3px 8px 3px 12px;
   background: var(--workbench-chrome);
   color: var(--text);
   font-size: 12px;
 }
+#project-terminal.collapsed { flex: none; }
+#terminal-title { flex: none; }
 #terminal-project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-#terminal-sessions { margin-inline-start: auto; background: var(--bg); color: inherit; border: 1px solid var(--border); border-radius: 4px; }
-#project-terminal header button { background: transparent; color: inherit; border: 0; cursor: pointer; padding: 2px 6px; }
-#project-terminal header button:hover { background: var(--hover); }
+.terminal-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+  padding-inline-end: 8px;
+  border-inline-end: 1px solid var(--border);
+}
+.collapsed .terminal-actions { display: none; }
+.terminal-icon {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.terminal-picker { position: relative; margin-inline-end: 4px; }
+.terminal-picker svg {
+  position: absolute;
+  inset-inline-end: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+#terminal-sessions {
+  appearance: none;
+  padding: 0 25px 0 8px;
+  height: 26px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+#project-terminal header button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+#project-terminal header button:hover { background: var(--hover); color: var(--text); }
+#project-terminal #terminal-close:hover { color: var(--workbench-red); }
+.collapsed #terminal-fold { margin-inline-start: auto; }
+#terminal-fold[aria-expanded="false"] svg { transform: rotate(180deg); }
 #terminal-body { flex: 1; min-height: 0; padding: 4px 0 4px 8px; }
 .terminal-session { height: 100%; }
 @media print { #project-terminal { display: none !important; } }

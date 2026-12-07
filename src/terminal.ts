@@ -15,12 +15,12 @@ interface Session {
 interface ProjectSessions {
   sessions: Session[];
   selected?: Session;
-  nextNumber: number;
 }
 
 export function setupProjectTerminal() {
   const toggle = document.querySelector<HTMLButtonElement>("#btn-project-terminal")!;
   const panel = document.getElementById("project-terminal")!;
+  const fold = document.querySelector<HTMLButtonElement>("#terminal-fold")!;
   const body = document.getElementById("terminal-body")!;
   const label = document.getElementById("terminal-project")!;
   const picker = document.querySelector<HTMLSelectElement>("#terminal-sessions")!;
@@ -34,9 +34,17 @@ export function setupProjectTerminal() {
     if (group?.selected) picker.value = String(group.selected.number);
   }
 
-  function hide() {
-    panel.hidden = true;
-    toggle.setAttribute("aria-expanded", "false");
+  function setExpanded(expanded: boolean) {
+    panel.hidden = !expanded && !group?.selected;
+    panel.classList.toggle("collapsed", !expanded);
+    body.hidden = !expanded;
+    const action = expanded ? "收起终端" : "展开终端";
+    fold.title = action;
+    fold.setAttribute("aria-label", action);
+    fold.setAttribute("aria-expanded", String(expanded));
+    toggle.title = project ? `${action} · ${project}` : "先添加项目文件夹";
+    toggle.setAttribute("aria-label", action);
+    toggle.setAttribute("aria-expanded", String(expanded));
   }
 
   function dispose(session: Session) {
@@ -101,19 +109,24 @@ export function setupProjectTerminal() {
 
   function create() {
     if (!project || !group) return;
-    const session = start(project, group.nextNumber++);
-    group.sessions.push(session);
+    // 列表按编号排列，补上第一个空位，保留其他会话的编号。
+    const gap = group.sessions.findIndex((session, index) => session.number !== index + 1);
+    const index = gap === -1 ? group.sessions.length : gap;
+    const session = start(project, index + 1);
+    group.sessions.splice(index, 0, session);
     show(session);
   }
 
-  toggle.addEventListener("click", () => {
+  function toggleExpanded() {
     if (!group) return;
-    if (!panel.hidden) { hide(); return; }
-    panel.hidden = false;
-    toggle.setAttribute("aria-expanded", "true");
+    const expand = body.hidden;
+    setExpanded(expand);
+    if (!expand) return;
     if (group.selected) show(group.selected);
     else create();
-  });
+  }
+  toggle.addEventListener("click", toggleExpanded);
+  fold.addEventListener("click", toggleExpanded);
   picker.addEventListener("change", () => {
     const session = group?.sessions.find(item => item.number === Number(picker.value));
     if (session) show(session);
@@ -126,24 +139,23 @@ export function setupProjectTerminal() {
     group.sessions.splice(index, 1);
     group.selected = group.sessions[Math.min(index, group.sessions.length - 1)];
     if (group.selected) show(group.selected);
-    else { renderPicker(); hide(); toggle.focus(); }
+    else { renderPicker(); setExpanded(false); toggle.focus(); }
   });
-  document.getElementById("terminal-hide")!.addEventListener("click", () => { hide(); toggle.focus(); });
   body.addEventListener("keydown", event => event.stopPropagation());
   new ResizeObserver(() => {
-    if (!panel.hidden) group?.selected?.fit.fit();
+    if (!body.hidden) group?.selected?.fit.fit();
   }).observe(body);
 
   return {
     select(root?: string) {
       if (group?.selected) group.selected.host.hidden = true;
-      hide();
       project = root;
-      group = root ? projects.get(root) ?? { sessions: [], nextNumber: 1 } : undefined;
+      group = root ? projects.get(root) ?? { sessions: [] } : undefined;
       if (root && group) projects.set(root, group);
       toggle.disabled = !root;
-      toggle.title = root ? `项目终端 · ${root}` : "先添加项目文件夹";
       label.textContent = label.title = root ?? "";
+      renderPicker();
+      setExpanded(false);
     },
     remove(root: string) {
       projects.get(root)?.sessions.forEach(dispose);

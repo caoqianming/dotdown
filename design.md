@@ -418,7 +418,7 @@ KaTeX 在 `md.render` 阶段**同步**渲染为 HTML（spans + MathML），无�
 
 ### 4.25 项目终端
 
-- `src/terminal.ts` 在编辑器下方用 xterm.js 显示终端。每个项目分别管理会话列表和当前选中项。收起面板保留会话，移除项目会结束其会话。
+- `src/terminal.ts` 在编辑器下方用 xterm.js 显示终端。各项目独立维护按编号排序的会话列表和当前选中项，新建会话使用最小的空闲正整数。收起后保留标题栏，展开时恢复选中的会话。移除项目会结束其会话。
 - `src-tauri/src/terminal.rs` 用 portable-pty 启动交互式 shell。Windows 使用 PowerShell，工作目录取自所选项目。每个会话独立接收输入和尺寸变更，通过 Tauri Channel 回传输出。应用关闭时结束其终端会话。
 
 ## 5. 快捷键
