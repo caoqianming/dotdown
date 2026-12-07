@@ -70,6 +70,9 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 7.5v9m12-9c0 6-12 2-12 8"/></svg>
             <span id="git-badge" class="activity-badge" hidden></span>
           </button>
+          <button id="btn-project-terminal" title="先添加项目文件夹" aria-label="项目终端" aria-controls="project-terminal" aria-expanded="false" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="m6 8 4 4-4 4m7 0h4"/></svg>
+          </button>
         </nav>
         <aside id="repository" class="repository" aria-labelledby="repository-view-title" hidden>
           <div class="repository-heading">
@@ -138,6 +141,15 @@
           <article id="preview" class="markdown-body"></article>
         </section>
       </main>
+          <section id="project-terminal" aria-labelledby="terminal-title" hidden>
+            <header><strong id="terminal-title">终端</strong><span id="terminal-project"></span>
+              <select id="terminal-sessions" aria-label="切换终端会话"></select>
+              <button id="terminal-new" title="新建终端会话" aria-label="新建终端会话">＋</button>
+              <button id="terminal-close" title="结束当前会话" aria-label="结束当前会话">×</button>
+              <button id="terminal-hide" title="收起终端" aria-label="收起终端">⌄</button>
+            </header>
+            <div id="terminal-body"></div>
+          </section>
         </div>
       </div>
       <footer class="statusbar">

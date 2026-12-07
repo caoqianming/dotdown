@@ -6,6 +6,7 @@ use tauri::{Emitter, Manager};
 mod pdf;
 mod repository;
 mod updates;
+mod terminal;
 
 /// 读取磁盘上的文本文件，返回内容。
 #[tauri::command]
@@ -126,6 +127,12 @@ pub fn run() {
             }
         }))
         .manage(updates::PendingUpdate::default())
+        .manage(terminal::Terminals::default())
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                window.state::<terminal::Terminals>().close_all();
+            }
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
@@ -135,6 +142,10 @@ pub fn run() {
             export_pdf,
             copy_file,
             initial_file,
+            terminal::start_terminal,
+            terminal::write_terminal,
+            terminal::resize_terminal,
+            terminal::close_terminal,
             repository::repository_entries,
             repository::repository_git,
             repository::repository_history,

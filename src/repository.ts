@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { message, open } from "@tauri-apps/plugin-dialog";
+import { setupProjectTerminal } from "./terminal";
 
 interface Entry { name: string; path: string; directory: boolean }
 interface Change { status: string; path: string; previous_path: string | null }
@@ -53,6 +54,7 @@ export function fileMark(name: string): [string, string] {
 
 export function setupRepository(loadPath: (path: string) => Promise<void>, restoreEditorFocus: () => void) {
   const panel = get("repository");
+  const terminal = setupProjectTerminal();
   const refresh = get("repository-refresh") as HTMLButtonElement;
   const list = get("repository-files");
   const filter = get("repository-filter") as HTMLInputElement;
@@ -533,6 +535,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
   function selectProject(project: Project | undefined) {
     if (activeProject === project) return;
     activeProject = project;
+    terminal.select(project?.root);
     repoState = undefined;
     closeDiff(false);
     changes.replaceChildren();
@@ -552,6 +555,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
   }
 
   function removeProject(project: Project) {
+    terminal.remove(project.root);
     ++project.generation;
     projects.delete(pathKey(project.root));
     if (activeProject === project) selectProject(projects.values().next().value);

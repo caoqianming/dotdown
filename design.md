@@ -414,6 +414,13 @@ KaTeX 在 `md.render` 阶段**同步**渲染为 HTML（spans + MathML），无�
 - 子进程不经 shell，使用 literal pathspec，禁用外部 diff、textconv、fsmonitor 和可选索引写入；查询超时 10 秒、输出上限 2 MiB。
 - 文本文件限制为 UTF-8、2 MiB，拒绝含 NUL 的二进制内容；文件名和差异使用 `textContent` 展示，异步结果通过序号丢弃过期响应。
 
+- 历史提交在侧栏原位展开，一次显示一条记录的文件列表。选中文件后在主编辑区打开差异。
+
+### 4.25 项目终端
+
+- `src/terminal.ts` 在编辑器下方用 xterm.js 显示终端。每个项目分别管理会话列表和当前选中项。收起面板保留会话，移除项目会结束其会话。
+- `src-tauri/src/terminal.rs` 用 portable-pty 启动交互式 shell。Windows 使用 PowerShell，工作目录取自所选项目。每个会话独立接收输入和尺寸变更，通过 Tauri Channel 回传输出。应用关闭时结束其终端会话。
+
 ## 5. 快捷键
 
 | 快捷键 | 功能 |

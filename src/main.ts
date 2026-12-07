@@ -1,3 +1,4 @@
+import DOMPurify from "dompurify";
 import { Channel, invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { open, save, message, ask } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -587,7 +588,7 @@ function renderPreview() {
     lineAnchorsCache = null;
     return;
   }
-  previewEl.innerHTML = md.render(editor.state.doc.toString());
+  previewEl.innerHTML = DOMPurify.sanitize(md.render(editor.state.doc.toString()));
   lineAnchorsCache = null; // 预览重建，行映射锚点失效
   buildOutline();
   forceRepaint();
@@ -1625,7 +1626,7 @@ async function exportPdf() {
     restorePreview = diagrams.length > 0 && (isDark() ||
       Array.from(diagrams).some((diagram) => !diagram.hasAttribute("data-done")));
     if (restorePreview) {
-      previewEl.innerHTML = md.render(editor.state.doc.toString());
+      previewEl.innerHTML = DOMPurify.sanitize(md.render(editor.state.doc.toString()));
       lineAnchorsCache = null;
       await runMermaid(false);
     }
