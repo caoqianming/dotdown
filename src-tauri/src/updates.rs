@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{ipc::Channel, AppHandle, Manager};
 
@@ -79,8 +80,47 @@ pub(crate) struct Progress {
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum Outcome {
     Current,
-    Downloaded { version: String, path: String },
+    Downloaded { version: String },
     Unavailable { version: String },
+}
+
+struct Installer {
+    path: PathBuf,
+    digest: String,
+}
+
+#[derive(Default)]
+pub(crate) struct PendingUpdate(Mutex<Option<Installer>>);
+
+#[tauri::command]
+pub(crate) fn install_update(
+    app: AppHandle,
+    pending: tauri::State<'_, PendingUpdate>,
+) -> Result<(), String> {
+    let mut pending = pending.0.lock().map_err(|_| "更新状态不可用")?;
+    let installer = pending.as_ref().ok_or("请先检查更新")?;
+    let mut options = File::options();
+    options.read(true);
+    // Windows 上保持只读共享，防止校验与启动之间替换安装包。
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(1);
+    }
+    let mut file = options.open(&installer.path).map_err(|e| e.to_string())?;
+    let mut hash = Sha256::new();
+    std::io::copy(&mut file, &mut hash).map_err(|e| e.to_string())?;
+    if format!("{:x}", hash.finalize()) != installer.digest {
+        return Err("安装包已更改，请重新检查更新".into());
+    }
+    std::process::Command::new(&installer.path)
+        .args(["/P", "/UPDATE", "/R"])
+        .spawn()
+        .map_err(|e| format!("启动安装程序失败：{e}"))?;
+    *pending = None;
+    drop(pending);
+    app.exit(0);
+    Ok(())
 }
 
 fn installer_name(version: &Version) -> Option<String> {
@@ -163,10 +203,12 @@ async fn fetch_installer(
     destination: &Path,
     mut progress: Progress,
     channel: &Channel<Progress>,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let size = progress.total;
-    if valid_cached(destination, size, digest) {
-        return Ok(());
+    if let Some(expected) = digest {
+        if valid_cached(destination, size, Some(expected)) {
+            return Ok(expected.to_ascii_lowercase());
+        }
     }
 
     let _ = channel.send(progress.clone());
@@ -208,9 +250,7 @@ async fn fetch_installer(
                 return Err("下载内容不是 Windows 安装包".into());
             }
         }
-        if digest.is_some() {
-            hash.update(&chunk);
-        }
+        hash.update(&chunk);
         temporary
             .write_all(&chunk)
             .map_err(|error| error.to_string())?;
@@ -226,9 +266,8 @@ async fn fetch_installer(
     {
         return Err("安装包下载不完整".into());
     }
-    if digest
-        .is_some_and(|expected| !format!("{:x}", hash.finalize()).eq_ignore_ascii_case(expected))
-    {
+    let hash = format!("{:x}", hash.finalize());
+    if digest.is_some_and(|expected| !hash.eq_ignore_ascii_case(expected)) {
         return Err("安装包 SHA-256 校验失败".into());
     }
     temporary
@@ -238,7 +277,7 @@ async fn fetch_installer(
     temporary
         .persist(destination)
         .map_err(|error| error.to_string())?;
-    Ok(())
+    Ok(hash)
 }
 
 #[tauri::command]
@@ -317,11 +356,13 @@ pub async fn download_update(
             .and_then(expected_hash)
             .or_else(|| expected_hash(asset));
         match fetch_installer(&client, url, digest, &destination, progress, &on_progress).await {
-            Ok(()) => {
-                return Ok(Outcome::Downloaded {
-                    version: display,
-                    path: destination.to_string_lossy().into_owned(),
-                })
+            Ok(digest) => {
+                let pending = app.state::<PendingUpdate>();
+                *pending.0.lock().map_err(|_| "更新状态不可用")? = Some(Installer {
+                    path: destination,
+                    digest,
+                });
+                return Ok(Outcome::Downloaded { version: display });
             }
             Err(reason) => error = Some(format!("{}：{reason}", mirror.name())),
         }

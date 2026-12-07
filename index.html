@@ -22,11 +22,6 @@
     <div id="app" class="mode-preview">
       <header class="toolbar">
         <div class="group">
-          <button id="btn-outline" title="大纲 (Ctrl+\)">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>
-          </button>
-        </div>
-        <div class="group">
           <button id="btn-new" title="新建 (Ctrl+N)">新建</button>
           <button id="btn-open" title="打开 (Ctrl+O)">打开</button>
           <button id="btn-folder" title="将文件夹加入工作区">添加文件夹</button>
@@ -45,8 +40,10 @@
             </div>
           </div>
         </div>
-        <div class="title" id="doc-title">未命名</div>
-        <div class="group view-modes">
+        <div class="title" id="doc-title">Dotdown</div>
+        <div class="group view-modes" role="group" aria-label="文档视图">
+          <button id="btn-outline" title="显示或收起大纲 (Ctrl+\)">大纲</button>
+          <span class="view-separator" aria-hidden="true"></span>
           <button id="mode-editor" data-mode="editor" title="仅编辑">编辑</button>
           <button id="mode-split" data-mode="split" title="分栏">分栏</button>
           <button id="mode-preview" data-mode="preview" class="active" title="仅预览">预览</button>
@@ -115,6 +112,7 @@
             <div id="git-commit-actions" class="git-commit-actions" hidden></div>
             <div id="git-content" class="git-content" tabindex="0"></div>
           </section>
+          <p class="empty-hint">打开文件或新建文档</p>
       <main class="panes">
         <div id="search-bar" class="search-bar" hidden>
           <button id="search-toggle-replace" class="search-toggle" title="切换替换 (Ctrl+H)">▸</button>
@@ -168,7 +166,7 @@
             <div class="about-update">
               <button id="btn-check-update" class="btn-update">检查更新</button>
               <span id="update-status" class="update-status" role="status"></span>
-              <button id="update-reveal" class="btn-update" hidden>在文件夹中显示</button>
+              <button id="update-install" class="btn-update" hidden>更新并重启</button>
             </div>
           </div>
         </div>

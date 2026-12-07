@@ -4,7 +4,6 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
 import { EditorView, keymap } from "@codemirror/view";
 import { EditorState, Compartment } from "@codemirror/state";
@@ -32,8 +31,8 @@ import hljs from "highlight.js";
 import mermaid from "mermaid";
 import "katex/dist/katex.min.css";
 
-// 启动时的欢迎文档
-const WELCOME = `# 欢迎使用 Dotdown
+// 用于识别旧会话中自动创建的欢迎标签
+const LEGACY_WELCOME = `# 欢迎使用 Dotdown
 
 一个用 **Tauri** 打造的 Markdown 预览/编辑小工具。
 
@@ -441,11 +440,6 @@ function makeState(doc: string, path: string | null = null): EditorState {
         { key: "Mod-h", run: () => (openSearch(true), true) },
         { key: "Mod-s", run: () => (saveFile(), true) },
         { key: "Mod-Shift-s", run: () => (saveFileAs(), true) },
-        { key: "Mod-o", run: () => (openFile(), true) },
-        { key: "Mod-n", run: () => (newBlankDoc(), true) },
-        { key: "Mod-t", run: () => (newBlankDoc(), true) },
-        { key: "Mod-w", run: () => (closeTab(activeId), true) },
-        { key: "Mod-\\", run: () => (toggleOutline(), true) },
       ]),
     ],
   });
@@ -620,11 +614,11 @@ function updateTitle() {
   const t = activeTab();
   const dirty = t ? isDirty(t) : false;
   const dot = dirty ? "● " : "";
-  const label = t ? (t.path ?? "未命名") : "未命名";
-  titleEl.textContent = `Dotdown  /  ${dot}${t ? nameOf(t) : "未命名"}`;
+  const label = t ? (t.path ?? "未命名") : "Dotdown";
+  titleEl.textContent = t ? `Dotdown  /  ${dot}${nameOf(t)}` : "Dotdown";
   titleEl.title = label;
   void getCurrentWindow()
-    .setTitle(`${dot}${t ? nameOf(t) : "Dotdown"} — Dotdown`)
+    .setTitle(t ? `${dot}${nameOf(t)} — Dotdown` : "Dotdown")
     .catch(() => {});
 }
 
@@ -647,6 +641,11 @@ function activate(id: number) {
     reconfigureEditor();
     void configureLanguage(t);
   }
+  if (!t) {
+    editor.setState(makeState(""));
+    searchBar.hidden = true;
+  }
+  appEl.classList.toggle("empty-workspace", !t);
   const source = isSource(t?.path);
   appEl.classList.toggle("source-reading", source);
   const breadcrumb = document.getElementById("source-breadcrumb")!;
@@ -655,14 +654,15 @@ function activate(id: number) {
   breadcrumb.title = t?.path ?? "";
   workspace.selectFile(t?.path ?? null);
   for (const id of ["btn-save", "btn-saveas", "btn-export", "mode-editor", "mode-split", "mode-preview", "btn-outline"]) {
-    (document.getElementById(id) as HTMLButtonElement).disabled = source;
+    (document.getElementById(id) as HTMLButtonElement).disabled = !t || source;
   }
   renderTabs();
   renderPreview();
   updateTitle();
   updateWordCount();
   if (!searchBar.hidden) runSearch();
-  editor.focus();
+  if (t) editor.focus();
+  else tabbarEl.querySelector<HTMLButtonElement>(".tab-add")?.focus();
 }
 
 function newTab(path: string | null = null, content = ""): Tab {
@@ -683,12 +683,6 @@ function switchTo(id: number) {
   saveSession();
 }
 
-/** 用户主动新建空白文档：新建标签并切到分栏（预览模式下看不到编辑器，无法直接写）。 */
-function newBlankDoc() {
-  newTab();
-  setMode("split");
-}
-
 async function closeTab(id: number) {
   const t = tabs.find((x) => x.id === id);
   if (!t) return;
@@ -703,12 +697,8 @@ async function closeTab(id: number) {
   tabs.splice(idx, 1);
 
   if (tabs.length === 0) {
-    // 关掉最后一个标签后留一个空白未命名（而非重现欢迎文档）
-    activeId = -1;
-    newTab();
-    return;
-  }
-  if (id === activeId) {
+    activate(-1);
+  } else if (id === activeId) {
     const neighbor = tabs[Math.max(0, idx - 1)];
     activate(neighbor.id);
   } else {
@@ -800,14 +790,12 @@ async function loadPath(path: string) {
   const existing = tabs.find((t) => t.path === path);
   if (existing) {
     switchTo(existing.id);
-    setMode("split"); // 打开文件即切到分栏，方便边看边改
     pushRecent(path);
     return;
   }
   try {
     const content = await invoke<string>("read_file", { path });
     newTab(path, content);
-    setMode("split");
     pushRecent(path);
   } catch (e) {
     removeRecent(path); // 文件已不存在/打不开，从历史移除
@@ -874,11 +862,6 @@ function baseNameOf(p: string): string {
   return i >= 0 ? p.slice(i + 1) : p;
 }
 
-/** 预览模式下看不到编辑器，插入图片后切到分栏以便确认。 */
-function ensureVisibleForEdit() {
-  if (appEl.classList.contains("mode-preview")) setMode("split");
-}
-
 /**
  * 把粘贴的图片字节落到文档同级 assets/ 并插入相对引用。
  * 文档尚未保存（无路径）时退回内联 base64，保证仍能显示。
@@ -912,7 +895,7 @@ async function insertDroppedImage(srcPath: string) {
   if (isSource(activeTab()?.path)) return;
   const t = activeTab();
   const name = baseNameOf(srcPath);
-  ensureVisibleForEdit();
+  if (!t) return;
   if (t?.path) {
     const dir = dirOf(t.path);
     const sep = dir.includes("\\") ? "\\" : "/";
@@ -953,8 +936,12 @@ function setMode(mode: ViewMode) {
   appEl.classList.remove("mode-editor", "mode-split", "mode-preview");
   appEl.classList.add(`mode-${mode}`);
   document
-    .querySelectorAll(".view-modes button")
-    .forEach((b) => b.classList.toggle("active", (b as HTMLElement).dataset.mode === mode));
+    .querySelectorAll(".view-modes [data-mode]")
+    .forEach((b) => {
+      const selected = (b as HTMLElement).dataset.mode === mode;
+      b.classList.toggle("active", selected);
+      b.setAttribute("aria-pressed", String(selected));
+    });
   try {
     localStorage.setItem(MODE_KEY, mode);
   } catch {
@@ -1071,6 +1058,7 @@ function buildOutline() {
 
 function setOutline(open: boolean) {
   appEl.classList.toggle("outline-open", open);
+  document.getElementById("btn-outline")!.setAttribute("aria-pressed", String(open));
   try {
     localStorage.setItem(OUTLINE_KEY, open ? "1" : "0");
   } catch {
@@ -1123,7 +1111,7 @@ function updateReplaceAvailability() {
 }
 
 function openSearch(withReplace = false) {
-  if (appEl.classList.contains("diff-reading")) return;
+  if (!activeTab() || appEl.classList.contains("diff-reading")) return;
   searchBar.hidden = false;
   updateReplaceAvailability();
   if (withReplace && searchTarget() === "editor" && !isSource(activeTab()?.path)) setReplaceOpen(true);
@@ -1539,14 +1527,14 @@ function bindSettings() {
 type UpdateProgress = { version: string; source: string; received: number; total: number | null };
 type UpdateOutcome =
   | { status: "current" }
-  | { status: "downloaded"; version: string; path: string }
+  | { status: "downloaded"; version: string }
   | { status: "unavailable"; version: string };
 
 const updateStatus = document.getElementById("update-status")!;
 const statusUpdate = document.getElementById("status-update") as HTMLButtonElement;
 const btnCheckUpdate = document.getElementById("btn-check-update") as HTMLButtonElement;
-const revealUpdate = document.getElementById("update-reveal") as HTMLButtonElement;
-let updatePath = "";
+const installUpdate = document.getElementById("update-install") as HTMLButtonElement;
+let readyVersion = "";
 
 function setUpdateStatus(message: string, showInFooter = false) {
   updateStatus.textContent = message;
@@ -1557,8 +1545,8 @@ function setUpdateStatus(message: string, showInFooter = false) {
 async function checkUpdate(silent = false) {
   if (btnCheckUpdate.disabled) return;
   btnCheckUpdate.disabled = true;
-  revealUpdate.hidden = true;
-  updatePath = "";
+  installUpdate.hidden = true;
+  readyVersion = "";
   let foundUpdate = false;
   setUpdateStatus("正在检查更新…");
   const onProgress = new Channel<UpdateProgress>(({ version, source, received, total }) => {
@@ -1570,9 +1558,9 @@ async function checkUpdate(silent = false) {
   try {
     const result = await invoke<UpdateOutcome>("download_update", { onProgress });
     if (result.status === "downloaded") {
-      updatePath = result.path;
-      revealUpdate.hidden = false;
-      setUpdateStatus(`${result.version} 已下载`, true);
+      readyVersion = result.version;
+      installUpdate.hidden = false;
+      setUpdateStatus(`${result.version} 已就绪，点击更新`, true);
     } else if (result.status === "unavailable") {
       setUpdateStatus(`发现 ${result.version}，但没有适合此设备的安装包`, true);
     } else {
@@ -1587,13 +1575,21 @@ async function checkUpdate(silent = false) {
 }
 
 statusUpdate.addEventListener("click", openAbout);
-revealUpdate.addEventListener("click", async () => {
-  if (!updatePath) return;
+installUpdate.addEventListener("click", async () => {
+  if (!readyVersion || installUpdate.disabled) return;
+  installUpdate.disabled = true;
+  btnCheckUpdate.disabled = true;
   try {
-    await revealItemInDir(updatePath);
+    if (!await ask(`现在安装 ${readyVersion} 并重启 Dotdown？打开的文档将在重启后恢复。`, {
+      title: "安装更新", okLabel: "更新并重启", cancelLabel: "稍后",
+    })) return;
+    if (!saveSession()) throw new Error("无法保存当前会话，请先保存并关闭文档后重试。");
+    await invoke("install_update");
   } catch (error) {
-    await message(updatePath, { title: "安装包位置" });
-    console.warn("无法显示安装包", error);
+    await message(String(error), { title: "更新失败", kind: "error" });
+  } finally {
+    installUpdate.disabled = false;
+    btnCheckUpdate.disabled = false;
   }
 });
 
@@ -1813,6 +1809,7 @@ function scheduleSave() {
 function saveSession() {
   syncActive();
   const data = {
+    version: 2,
     activeIndex: Math.max(
       0,
       tabs.findIndex((t) => t.id === activeId),
@@ -1824,8 +1821,9 @@ function saveSession() {
   };
   try {
     localStorage.setItem(SESSION_KEY, JSON.stringify(data));
+    return true;
   } catch {
-    /* 配额/隐私模式等失败时忽略 */
+    return false;
   }
 }
 
@@ -1838,7 +1836,7 @@ async function restoreSession(): Promise<boolean> {
   }
   if (!raw) return false;
 
-  let data: { activeIndex?: number; tabs?: PersistedTab[] };
+  let data: { version?: number; activeIndex?: number; tabs?: PersistedTab[] };
   try {
     data = JSON.parse(raw);
   } catch {
@@ -1846,7 +1844,9 @@ async function restoreSession(): Promise<boolean> {
   }
   if (!data || !Array.isArray(data.tabs) || data.tabs.length === 0) return false;
 
-  for (const pt of data.tabs) {
+  let restoredActive = -1;
+  for (const [index, pt] of data.tabs.entries()) {
+    if (!pt || (data.version !== 2 && !pt.path && (pt.content === "" || pt.content === LEGACY_WELCOME))) continue;
     const path = typeof pt.path === "string" ? pt.path : null;
     let disk: string | null = null;
     if (path) {
@@ -1868,12 +1868,12 @@ async function restoreSession(): Promise<boolean> {
       content = pt.content;
       lastSaved = path ? (disk ?? pt.content) : "";
     }
-    createTab(path, content, lastSaved);
+    const tab = createTab(path, content, lastSaved);
+    if (index === data.activeIndex) restoredActive = tab.id;
   }
 
   if (tabs.length === 0) return false;
-  const idx = Math.min(Math.max(0, data.activeIndex ?? 0), tabs.length - 1);
-  activate(tabs[idx].id);
+  activate(restoredActive === -1 ? tabs[0].id : restoredActive);
   saveSession();
   return true;
 }
@@ -2001,7 +2001,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ---------- 事件绑定 ----------
-document.getElementById("btn-new")!.addEventListener("click", () => newBlankDoc());
+document.getElementById("btn-new")!.addEventListener("click", () => newTab());
 document.getElementById("btn-open")!.addEventListener("click", openFile);
 document.getElementById("btn-save")!.addEventListener("click", saveFile);
 document.getElementById("btn-saveas")!.addEventListener("click", saveFileAs);
@@ -2075,8 +2075,24 @@ searchInput.addEventListener("keydown", (e) => {
     closeSearch();
   }
 });
-// 预览模式下编辑器无焦点，靠全局 Ctrl+F 唤起搜索条
+const documentShortcuts: Record<string, () => void> = {
+  n: () => newTab(),
+  t: () => newTab(),
+  o: openFile,
+  w: () => closeTab(activeId),
+  "\\": () => document.getElementById("btn-outline")!.click(),
+};
+
 document.addEventListener("keydown", (e) => {
+  if (e.defaultPrevented || !settingsOverlay.hidden || !aboutOverlay.hidden) return;
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+    const action = documentShortcuts[e.key.toLowerCase()];
+    if (action) {
+      e.preventDefault();
+      action();
+      return;
+    }
+  }
   if ((e.ctrlKey || e.metaKey) && (e.key === "f" || e.key === "F")) {
     e.preventDefault();
     openSearch();
@@ -2090,7 +2106,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 document
-  .querySelectorAll(".view-modes button")
+  .querySelectorAll(".view-modes [data-mode]")
   .forEach((b) =>
     b.addEventListener("click", () =>
       setMode((b as HTMLElement).dataset.mode as "editor" | "split" | "preview"),
@@ -2204,7 +2220,7 @@ async function init() {
     /* ignore */
   }
   const restored = await restoreSession();
-  if (!restored) newTab(null, WELCOME);
+  if (!restored) activate(-1);
 
   // 文件关联：监听二次实例转发的文件
   void listen<string>("open-file", (e) => {

@@ -1483,5 +1483,10 @@ body.is-resizing {
 @media (max-width: 950px) {
   .toolbar { flex-wrap: wrap; gap: 3px; }
   .toolbar .title { flex-basis: 100%; order: -1; padding-block: 2px; }
-  .repository:not([hidden]) ~ .workbench-editor .outline { display: none; }
+  .outline { max-width: 25%; }
 }
+
+.view-separator { width: 1px; height: 16px; background: var(--border); }
+.empty-hint { display: none; }
+.empty-workspace:not(.diff-reading) .empty-hint { display: block; margin: auto; color: var(--muted); }
+.empty-workspace .panes, .empty-workspace #status-words { display: none; }

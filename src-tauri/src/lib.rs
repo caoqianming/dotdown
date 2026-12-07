@@ -125,6 +125,7 @@ pub fn run() {
                 let _ = w.set_focus();
             }
         }))
+        .manage(updates::PendingUpdate::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
@@ -142,6 +143,7 @@ pub fn run() {
             repository::repository_diff,
             repository::repository_read,
             updates::download_update,
+            updates::install_update,
             fix_webview_paint
         ])
         .run(tauri::generate_context!())
