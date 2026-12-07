@@ -6,6 +6,12 @@
 
 ## 2026-12-07
 
+### 已发布：v0.9.0（GitHub + Gitee，多会话项目终端）
+
+- 编辑器底部提供项目终端。在同一项目中可新建、切换和结束 PowerShell 会话，收起面板或切换项目时保留后台命令。
+- 源代码管理支持在提交记录下方展开文件列表，选择文件后在编辑区查看差异。分支信息集中显示在源代码管理面板。
+- 9 项前端测试和 7 项 Rust 测试通过。两端最新版接口均返回 v0.9.0，公开下载的 Windows x64 安装包和便携版均已与本地产物逐一核对 SHA-256。[GitHub](https://github.com/caoqianming/dotdown/releases/tag/v0.9.0) · [Gitee](https://gitee.com/caoqianming/dotdown/releases/tag/v0.9.0)
+
 ### 已发布：v0.8.0（GitHub + Gitee，视图偏好与应用内升级）
 
 - 首次启动和关闭最后一个标签后显示空工作区，旧会话中的空白占位标签和原始欢迎文档自动清理。
