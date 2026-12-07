@@ -1532,67 +1532,77 @@ type UpdateOutcome =
   | { status: "unavailable"; version: string };
 
 const updateStatus = document.getElementById("update-status")!;
-const statusUpdate = document.getElementById("status-update") as HTMLButtonElement;
+const toolbarUpdate = document.getElementById("toolbar-update") as HTMLButtonElement;
 const btnCheckUpdate = document.getElementById("btn-check-update") as HTMLButtonElement;
 const installUpdate = document.getElementById("update-install") as HTMLButtonElement;
 let readyVersion = "";
 
-function setUpdateStatus(message: string, showInFooter = false) {
+function setUpdateStatus(message: string, buttonLabel = "", actionable = false) {
   updateStatus.textContent = message;
-  statusUpdate.hidden = !showInFooter;
-  statusUpdate.textContent = message;
+  toolbarUpdate.hidden = !buttonLabel;
+  toolbarUpdate.textContent = buttonLabel;
+  toolbarUpdate.title = message;
+  toolbarUpdate.disabled = !actionable;
 }
 
 async function checkUpdate(silent = false) {
-  if (btnCheckUpdate.disabled) return;
+  if (btnCheckUpdate.disabled || (silent && readyVersion)) return;
   btnCheckUpdate.disabled = true;
   installUpdate.hidden = true;
   readyVersion = "";
   let foundUpdate = false;
+  let checking = true;
   setUpdateStatus("正在检查更新…");
   const onProgress = new Channel<UpdateProgress>(({ version, source, received, total }) => {
-    if (!btnCheckUpdate.disabled) return;
+    if (!checking) return;
     foundUpdate = true;
     const amount = total ? Math.floor(100 * received / total) + "%" : (received / 1048576).toFixed(1) + " MiB";
-    setUpdateStatus(`正在从 ${source} 下载 ${version} · ${amount}`, true);
+    setUpdateStatus(`正在从 ${source} 下载 ${version} · ${amount}`, `下载更新 ${amount}`);
   });
   try {
     const result = await invoke<UpdateOutcome>("download_update", { onProgress });
     if (result.status === "downloaded") {
       readyVersion = result.version;
       installUpdate.hidden = false;
-      setUpdateStatus(`${result.version} 已就绪，点击更新`, true);
+      setUpdateStatus(`${result.version} 已就绪。点击后保存文档会话并重启，正在运行的终端将结束。`, `更新并重启 ${result.version}`, true);
     } else if (result.status === "unavailable") {
-      setUpdateStatus(`发现 ${result.version}，但没有适合此设备的安装包`, true);
+      setUpdateStatus(`发现 ${result.version}，但没有适合此设备的安装包`);
     } else {
       setUpdateStatus("已是最新版本");
     }
   } catch (error) {
-    setUpdateStatus(foundUpdate ? "下载失败，可重新检查更新" : "检查更新失败，可重试", foundUpdate);
+    setUpdateStatus(foundUpdate ? "下载失败，可重新检查更新" : "检查更新失败，可重试", foundUpdate ? "重试下载" : "", foundUpdate);
     if (!silent || foundUpdate) console.warn("更新失败", error);
   } finally {
+    checking = false;
     btnCheckUpdate.disabled = false;
   }
 }
 
-statusUpdate.addEventListener("click", openAbout);
-installUpdate.addEventListener("click", async () => {
-  if (!readyVersion || installUpdate.disabled) return;
+async function installReadyUpdate() {
+  if (!readyVersion || btnCheckUpdate.disabled) return;
   installUpdate.disabled = true;
   btnCheckUpdate.disabled = true;
   try {
-    if (!await ask(`现在安装 ${readyVersion} 并重启 Dotdown？打开的文档将在重启后恢复。`, {
-      title: "安装更新", okLabel: "更新并重启", cancelLabel: "稍后",
-    })) return;
-    if (!saveSession()) throw new Error("无法保存当前会话，请先保存并关闭文档后重试。");
-    await invoke("install_update");
+    if (!saveSession()) {
+      await message("无法保存当前会话，请先保存并关闭文档后重试。", { title: "更新失败", kind: "error" });
+    } else {
+      setUpdateStatus("正在安装更新，Dotdown 即将重启", "正在更新…");
+      await invoke("install_update");
+      return;
+    }
   } catch (error) {
+    readyVersion = "";
+    installUpdate.hidden = true;
+    setUpdateStatus("安装失败，点击重新检查并下载安装包", "重试更新", true);
     await message(String(error), { title: "更新失败", kind: "error" });
-  } finally {
-    installUpdate.disabled = false;
-    btnCheckUpdate.disabled = false;
   }
-});
+  installUpdate.disabled = false;
+  btnCheckUpdate.disabled = false;
+}
+
+toolbarUpdate.addEventListener("click", () => void (readyVersion ? installReadyUpdate() : checkUpdate()));
+installUpdate.addEventListener("click", () => void installReadyUpdate());
 
 // ---------- 导出 PDF ----------
 let titleBeforePrint = "";
@@ -2238,8 +2248,10 @@ async function init() {
   } catch {
     /* ignore */
   }
-  // 启动后在后台检查和下载，状态显示在底栏。
+  // 长时间打开的工作区也能收到新版本，恢复联网后及时重试。
   void checkUpdate(true);
+  window.setInterval(() => void checkUpdate(true), 60 * 60 * 1000);
+  window.addEventListener("online", () => void checkUpdate(true));
 
   // 首屏渲染完成后，让后端抖一下窗口尺寸，逼 WebView2 按当前显示器/DPI 重新铺设画面。
   // 修复在扩展屏上首次打开时右侧内容被裁掉、需手动拖动才正常的问题。

@@ -1469,20 +1469,11 @@ body.is-resizing {
 .diff-meta { color: var(--muted); }
 
 .statusbar { gap: 8px; min-height: 25px; padding: 0 10px; background: var(--workbench-chrome); }
-.status-update {
-  max-width: min(50vw, 350px);
-  padding: 3px 5px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
+.toolbar #toolbar-update {
   color: var(--workbench-blue);
-  font-size: inherit;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: pointer;
 }
-.status-update:hover { background: var(--hover); }
+.toolbar #toolbar-update:enabled { background: var(--workbench-focus); }
 .about-update { flex-wrap: wrap; }
 @media (max-width: 950px) {
   .toolbar { flex-wrap: wrap; gap: 3px; }
