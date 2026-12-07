@@ -127,7 +127,7 @@ interface PersistedTab {
   脚本在首屏前设好 `data-theme`，避免启动闪白。
 - **编辑器换肤**：CodeMirror 用 `Compartment` 包裹主题（深色用 `oneDark`），运行时
   `reconfigure` 切换；切标签时按当前主题重配，保证各标签观感一致。
-- **跟随系统**：监听 `prefers-color-scheme` 变化即时生效。
+- Windows 原生标题栏通过 `Window.setTheme` 同步主题。跟随系统时将原生主题设为 `null`，网页监听 `prefers-color-scheme` 变化。
 
 ### 4.6 大纲侧栏
 
@@ -258,7 +258,7 @@ Windows 上先选择保存路径，再通过 WebView2 的 `PrintToPdf` 按 A4 �
 
 ### 4.14 最近打开历史（v0.2.7）
 
-工具栏「最近 ▾」下拉,列出近期打开/保存过的**已存盘文件**,点击经 `loadPath` 一键重开。
+工具栏的历史记录按钮列出近期打开或保存过的**已存盘文件**，点击经 `loadPath` 一键重开。
 
 - **存储**：`localStorage` 键 `dotdown.recent`,数组 `{ path, name, ts }`,去重置顶、限长
   `RECENT_MAX=15`。只存路径不存内容,与**会话恢复**正交——会话恢复的是「上次关窗时开着的标签」,
@@ -291,7 +291,7 @@ Windows 上先选择保存路径，再通过 WebView2 的 `PrintToPdf` 按 A4 �
 
 ### 4.17 导出（PDF / HTML / Word）
 
-工具栏「导出 ▾」下拉收纳三项导出，复用「最近」下拉的定位/样式（`.recent-wrap` + `.recent-menu`，
+工具栏「更多文件操作」菜单收纳三项导出，复用最近文件菜单的位置与样式（`.recent-wrap` + `.recent-menu`，
 紧凑单行项 `.menu-item`）；点项执行后收起，点菜单外或 `Esc` 关闭。`Ctrl+P` 仍直达 PDF。
 
 - **导出 PDF**：见 §4.9。
@@ -406,7 +406,7 @@ KaTeX 在 `md.render` 阶段**同步**渲染为 HTML（spans + MathML），无�
 
 ### 4.24 代码库与 Git 阅读
 
-- `src/repository.ts` 管理活动栏和资源管理器。工作区可包含多个根目录，每个根目录独立缓存目录树和展开状态。重启时从本地存储恢复项目列表和当前项目。源代码管理显示当前项目的仓库，切换时丢弃旧项目的异步响应。文件复用现有标签、最近打开和会话恢复。
+- `src/repository.ts` 管理活动栏和资源管理器。项目手柄支持指针拖动或键盘排序，项目列表和 Git 选择器共用该顺序。每个根目录独立缓存目录树和展开状态。重启时从本地存储恢复项目顺序和当前项目。源代码管理显示当前项目的仓库，切换时丢弃旧项目的异步响应。文件复用现有标签、最近打开和会话恢复。
 - `src-tauri/src/repository.rs` 提供目录、Git 状态和差异命令；目录路径 canonicalize 后校验边界，跳过符号链接和 `.git`。
 - Markdown / TXT 保留编辑预览；其他文本通过 CodeMirror 只读状态显示，按文件名 / 扩展名加载语言包，禁用保存、替换、导出及图片插入。
 - Git 通过系统 `git` 查询分支和 porcelain v1 NUL 分隔状态。提交历史固定刷新时的 HEAD，按 30 条分页，滚动到列表末尾时加载下一页。

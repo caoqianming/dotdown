@@ -21,22 +21,36 @@
   <body>
     <div id="app" class="mode-preview">
       <header class="toolbar">
-        <div class="group">
-          <button id="btn-new" title="新建 (Ctrl+N)">新建</button>
-          <button id="btn-open" title="打开 (Ctrl+O)">打开</button>
-          <button id="btn-folder" title="将文件夹加入工作区">添加文件夹</button>
+        <div class="group file-tools" role="group" aria-label="文件操作">
+          <button id="btn-new" class="file-tool" title="新建 (Ctrl+N)" aria-label="新建">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8Zm0 0v5h5M8 14h8m-4-4v8"/></svg><span>新建</span>
+          </button>
+          <button id="btn-open" class="file-tool" title="打开 (Ctrl+O)" aria-label="打开">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17V5h6l2 3h8v3M3 19l2.5-8H22l-3 8Z"/></svg><span>打开</span>
+          </button>
           <div class="recent-wrap">
-            <button id="btn-recent" title="最近打开">最近 ▾</button>
+            <button id="btn-recent" class="file-tool" title="最近打开" aria-label="最近打开" aria-controls="recent-menu" aria-expanded="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5M3.7 10a8.5 8.5 0 1 1 .8 6M12 7v5l3.5 2"/></svg>
+            </button>
             <div id="recent-menu" class="recent-menu" hidden></div>
           </div>
-          <button id="btn-save" title="保存 (Ctrl+S)">保存</button>
-          <button id="btn-saveas" title="另存为 (Ctrl+Shift+S)">另存为</button>
+          <span class="view-separator" aria-hidden="true"></span>
+          <button id="btn-save" class="file-tool" title="保存 (Ctrl+S)" aria-label="保存">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h13l3 3v15H4ZM8 3v6h8V3M8 21v-8h8v8"/></svg><span>保存</span>
+          </button>
           <div class="recent-wrap">
-            <button id="btn-export" title="导出">导出 ▾</button>
-            <div id="export-menu" class="recent-menu menu-compact" hidden>
-              <button id="btn-pdf" class="menu-item">导出 PDF<span class="menu-key">Ctrl+P</span></button>
-              <button id="btn-docx" class="menu-item">导出 Word（.docx）</button>
-              <button id="btn-html" class="menu-item">导出 HTML</button>
+            <button id="btn-file-actions" class="file-tool" title="更多文件操作" aria-label="更多文件操作" aria-controls="file-menu" aria-expanded="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
+            </button>
+            <div id="file-menu" class="recent-menu menu-compact" hidden>
+              <button id="btn-folder" class="menu-item">添加项目文件夹</button>
+              <fieldset id="document-file-actions" aria-label="当前文档操作" disabled>
+                <button id="btn-saveas" class="menu-item">另存为<span class="menu-key">Ctrl+Shift+S</span></button>
+                <hr />
+                <button id="btn-pdf" class="menu-item">导出 PDF<span class="menu-key">Ctrl+P</span></button>
+                <button id="btn-docx" class="menu-item">导出 Word（.docx）</button>
+                <button id="btn-html" class="menu-item">导出 HTML</button>
+              </fieldset>
             </div>
           </div>
         </div>

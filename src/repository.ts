@@ -148,7 +148,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
         row.title = entry.path;
         if (entry.directory) row.setAttribute("aria-expanded", String(isOpen));
         else if (activePath && pathKey(activePath) === pathKey(entry.path)) row.setAttribute("aria-current", "true");
-        const arrow = element("span", "tree-arrow", entry.directory ? (isOpen ? "⌄" : "›") : "");
+        const arrow = element("span", "tree-arrow");
         const icon = element("span", `file-mark mark-${tone}`, symbol);
         arrow.setAttribute("aria-hidden", "true");
         icon.setAttribute("aria-hidden", "true");
@@ -163,6 +163,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     for (const project of projects.values()) {
       const name = basename(project.root);
       const header = element("div", "repository-project-heading");
+      header.dataset.root = project.root;
       const toggle = button("repository-row project-toggle", "", () => {
         project.open = !project.open;
         selectProject(project);
@@ -176,13 +177,18 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
       toggle.dataset.projectRoot = project.root;
       toggle.setAttribute("aria-expanded", String(project.open));
       if (activeProject === project) toggle.setAttribute("aria-current", "true");
-      const arrow = element("span", "tree-arrow", project.open ? "⌄" : "›");
+      const arrow = element("span", "tree-arrow");
       arrow.setAttribute("aria-hidden", "true");
       toggle.append(arrow, element("span", "row-name", name));
+      const grip = element("button", "project-grip");
+      grip.type = "button";
+      grip.title = "拖动排序，也可用上下方向键移动";
+      grip.setAttribute("aria-label", `调整 ${name} 的顺序`);
+      grip.disabled = projects.size < 2;
       const remove = button("project-remove", "×", () => removeProject(project));
       remove.title = "从工作区移除";
       remove.setAttribute("aria-label", `从工作区移除 ${name}`);
-      header.append(toggle, remove);
+      header.append(toggle, grip, remove);
       rows.append(header);
       if (project.open) add(project, project.root, 1, !query || name.toLocaleLowerCase().includes(query));
     }
@@ -514,6 +520,93 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
       }));
     } catch { /* 存储不可用时，项目仍可在当前会话中使用。 */ }
   }
+
+  function moveProject(root: string, before?: string) {
+    const ordered = Array.from(projects.values());
+    const from = ordered.findIndex(project => project.root === root);
+    if (from < 0) return;
+    const [project] = ordered.splice(from, 1);
+    const to = before === undefined ? ordered.length : ordered.findIndex(item => item.root === before);
+    if (to < 0 || from === to) return;
+    ordered.splice(to, 0, project);
+    projects.clear();
+    for (const item of ordered) projects.set(pathKey(item.root), item);
+    saveProjects();
+    renderProjectPicker();
+    renderFiles();
+    list.querySelector<HTMLButtonElement>(`[data-root="${CSS.escape(root)}"] .project-grip`)?.focus({ preventScroll: true });
+  }
+
+  // 使用指针捕获，与窗口接收外部文件的原生拖放共存。
+  let drag: { id: number; root: string; startY: number; x: number; y: number; moved: boolean } | undefined;
+  let marker: HTMLElement | undefined;
+  let scrollFrame = 0;
+  function updateDropTarget(autoScroll = false) {
+    cancelAnimationFrame(scrollFrame);
+    marker?.removeAttribute("data-drop");
+    marker = undefined;
+    if (!drag?.moved) return;
+    const bounds = list.getBoundingClientRect();
+    if (drag.x < bounds.left || drag.x > bounds.right || drag.y < bounds.top || drag.y > bounds.bottom) return;
+    if (autoScroll) {
+      const top = list.scrollTop;
+      const edge = 24;
+      if (drag.y < bounds.top + edge) list.scrollTop -= 8;
+      else if (drag.y > bounds.bottom - edge) list.scrollTop += 8;
+      if (list.scrollTop !== top) scrollFrame = requestAnimationFrame(() => updateDropTarget(true));
+    }
+    const { root, y } = drag;
+    const headers = Array.from(list.querySelectorAll<HTMLElement>(".repository-project-heading"))
+      .filter(header => header.dataset.root !== root);
+    const next = headers.find(header => {
+      const rect = header.getBoundingClientRect();
+      return y < rect.top + rect.height / 2;
+    });
+    marker = next ?? headers[headers.length - 1];
+    marker?.setAttribute("data-drop", next ? "before" : "after");
+  }
+  list.addEventListener("pointerdown", event => {
+    const grip = (event.target as Element).closest<HTMLButtonElement>(".project-grip");
+    if (!grip || grip.disabled || event.button !== 0 || !event.isPrimary) return;
+    const root = grip.parentElement!.dataset.root!;
+    drag = { id: event.pointerId, root, startY: event.clientY, x: event.clientX, y: event.clientY, moved: false };
+    list.setPointerCapture(event.pointerId);
+  });
+  list.addEventListener("pointermove", event => {
+    if (drag?.id !== event.pointerId) return;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    if (!drag.moved && Math.abs(drag.y - drag.startY) >= 4) {
+      drag.moved = true;
+      list.classList.add("reordering");
+    }
+    if (drag.moved) updateDropTarget(true);
+  });
+  list.addEventListener("pointerup", event => {
+    if (drag?.id !== event.pointerId) return;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    updateDropTarget();
+    if (marker) moveProject(drag.root, marker.dataset.drop === "before" ? marker.dataset.root : undefined);
+  });
+  list.addEventListener("lostpointercapture", event => {
+    if (drag?.id !== event.pointerId) return;
+    drag = undefined;
+    cancelAnimationFrame(scrollFrame);
+    marker?.removeAttribute("data-drop");
+    marker = undefined;
+    list.classList.remove("reordering");
+  });
+  list.addEventListener("keydown", event => {
+    const grip = (event.target as Element).closest(".project-grip");
+    if (!grip || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+    event.preventDefault();
+    const roots = Array.from(projects.values(), project => project.root);
+    const root = grip.parentElement!.dataset.root!;
+    const index = roots.indexOf(root);
+    if (event.key === "ArrowUp" && index > 0) moveProject(root, roots[index - 1]);
+    if (event.key === "ArrowDown" && index < roots.length - 1) moveProject(root, roots[index + 2]);
+  });
 
   function renderProjectPicker() {
     const nameCounts = new Map<string, number>();

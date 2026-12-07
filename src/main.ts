@@ -298,6 +298,7 @@ const THEME_ICON: Record<ThemeMode, string> = {
 
 /** 应用主题：设置根节点 data-theme、重配编辑器主题、刷新按钮。 */
 function applyTheme() {
+  void getCurrentWindow().setTheme(themeMode === "system" ? null : themeMode).catch(console.error);
   document.documentElement.dataset.theme = isDark() ? "dark" : "light";
   editor.dispatch({ effects: themeCompartment.reconfigure(editorThemeExt()) });
   // Mermaid 主题随明暗切换：若预览里有图表则按新主题重渲染
@@ -654,8 +655,8 @@ function activate(id: number) {
   breadcrumb.textContent = source ? `${t!.path!.split(/[\\/]/).filter(Boolean).slice(-4).join("  ›  ")}  ·  只读` : "";
   breadcrumb.title = t?.path ?? "";
   workspace.selectFile(t?.path ?? null);
-  for (const id of ["btn-save", "btn-saveas", "btn-export", "mode-editor", "mode-split", "mode-preview", "btn-outline"]) {
-    (document.getElementById(id) as HTMLButtonElement).disabled = !t || source;
+  for (const id of ["btn-save", "document-file-actions", "mode-editor", "mode-split", "mode-preview", "btn-outline"]) {
+    (document.getElementById(id) as HTMLButtonElement | HTMLFieldSetElement).disabled = !t || source;
   }
   renderTabs();
   renderPreview();
@@ -722,6 +723,9 @@ function closeTabMenu() {
 async function closeTabs(ids: number[]) {
   for (const id of ids) await closeTab(id);
 }
+
+// 禁用 WebView 的页面菜单，标签仍可显示工作区自己的菜单。
+document.addEventListener("contextmenu", event => event.preventDefault(), { capture: true });
 
 function showTabMenu(e: MouseEvent, id: number) {
   e.preventDefault();
@@ -1974,41 +1978,40 @@ function renderRecentMenu() {
 function openRecent() {
   renderRecentMenu();
   recentMenu.hidden = false;
+  recentBtn.setAttribute("aria-expanded", "true");
 }
 function closeRecent() {
   recentMenu.hidden = true;
+  recentBtn.setAttribute("aria-expanded", "false");
 }
 
-recentBtn.addEventListener("click", (e) => {
-  e.stopPropagation();
+recentBtn.addEventListener("click", () => {
   if (recentMenu.hidden) openRecent();
   else closeRecent();
 });
 
-// ---------- 导出下拉菜单（PDF / HTML / DOCX）----------
-const exportBtn = document.getElementById("btn-export") as HTMLButtonElement;
-const exportMenu = document.getElementById("export-menu") as HTMLElement;
+const fileActionsBtn = document.getElementById("btn-file-actions") as HTMLButtonElement;
+const fileMenu = document.getElementById("file-menu") as HTMLElement;
 
-function closeExportMenu() {
-  exportMenu.hidden = true;
+function setFileMenuOpen(open: boolean) {
+  fileMenu.hidden = !open;
+  fileActionsBtn.setAttribute("aria-expanded", String(open));
 }
-exportBtn.addEventListener("click", (e) => {
-  e.stopPropagation();
-  exportMenu.hidden = !exportMenu.hidden;
-});
+fileActionsBtn.addEventListener("click", () => setFileMenuOpen(fileMenu.hidden));
+fileMenu.addEventListener("click", () => setFileMenuOpen(false));
 
-// 点击菜单外、或按 Esc 关闭（最近 / 导出 两个下拉）
+// 点击菜单外、或按 Esc 关闭下拉菜单。
 document.addEventListener("click", (e) => {
   const target = e.target as Node;
   if (!recentMenu.hidden && !recentMenu.contains(target) && !recentBtn.contains(target))
     closeRecent();
-  if (!exportMenu.hidden && !exportMenu.contains(target) && !exportBtn.contains(target))
-    closeExportMenu();
+  if (!fileMenu.hidden && !fileMenu.contains(target) && !fileActionsBtn.contains(target))
+    setFileMenuOpen(false);
 });
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  if (!recentMenu.hidden) closeRecent();
-  if (!exportMenu.hidden) closeExportMenu();
+  if (!recentMenu.hidden) { closeRecent(); recentBtn.focus(); }
+  if (!fileMenu.hidden) { setFileMenuOpen(false); fileActionsBtn.focus(); }
 });
 
 // ---------- 事件绑定 ----------
@@ -2016,17 +2019,10 @@ document.getElementById("btn-new")!.addEventListener("click", () => newTab());
 document.getElementById("btn-open")!.addEventListener("click", openFile);
 document.getElementById("btn-save")!.addEventListener("click", saveFile);
 document.getElementById("btn-saveas")!.addEventListener("click", saveFileAs);
-document.getElementById("btn-pdf")!.addEventListener("click", () => {
-  closeExportMenu();
-  void exportPdf();
-});
-document.getElementById("btn-html")!.addEventListener("click", () => {
-  closeExportMenu();
-  void exportHtml();
-});
+document.getElementById("btn-pdf")!.addEventListener("click", () => void exportPdf());
+document.getElementById("btn-html")!.addEventListener("click", () => void exportHtml());
 const docxBtn = document.getElementById("btn-docx") as HTMLButtonElement;
 docxBtn.addEventListener("click", async () => {
-  closeExportMenu();
   docxBtn.disabled = true;
   try {
     await exportDocx();
@@ -2112,7 +2108,7 @@ document.addEventListener("keydown", (e) => {
     openSearch(true);
   } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "p") {
     e.preventDefault();
-    closeExportMenu();
+    setFileMenuOpen(false);
     void exportPdf();
   }
 });
