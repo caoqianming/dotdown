@@ -1346,12 +1346,27 @@ body.is-resizing {
 .repository .scm-commit {
   display: block;
   width: 100%;
-  padding: 7px 12px;
+  position: relative;
+  padding: 7px 12px 7px 25px;
   border-bottom: 1px solid var(--border);
   text-align: start;
   font: inherit;
 }
-.scm-commit[aria-current="true"] { background: var(--workbench-focus); }
+.scm-commit::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 10px;
+  top: 12px;
+  width: 5px;
+  height: 5px;
+  border: solid var(--muted);
+  border-width: 0 1px 1px 0;
+  transform: rotate(-45deg);
+}
+.scm-commit[aria-expanded="true"]::before { transform: rotate(45deg); }
+.commit-files { padding-inline-start: 12px; }
+.commit-files .scm-path { flex: 1 1 auto; }
+.scm-commit[aria-expanded="true"] { background: var(--workbench-focus); }
 .commit-subject, .commit-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .commit-meta { margin-top: 2px; color: var(--muted); font-size: 11px; }
 .repository .history-more { height: auto; padding: 8px 12px; color: var(--workbench-blue); }
@@ -1432,17 +1447,6 @@ body.is-resizing {
 }
 .commit-action:hover { background: var(--hover); }
 .commit-action[aria-pressed="true"] { background: var(--workbench-focus); color: var(--workbench-blue); }
-.commit-details { padding: 12px; font: 13px/1.5 system-ui, sans-serif; }
-.commit-detail-meta { margin: 0 0 10px; color: var(--muted); }
-.commit-details .scm-row {
-  height: 32px;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-}
-.commit-details .scm-row:hover { background: var(--hover); }
 .diff-line {
   display: flex;
   min-width: 100%;

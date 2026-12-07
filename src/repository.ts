@@ -80,7 +80,6 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
   let gitSequence = 0;
   let diffSequence = 0;
   let activeChange = "";
-  let activeCommit = "";
   let repoState: Repository | undefined;
   let historyOffset = 0;
   let historyLoading = false;
@@ -227,7 +226,6 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     commitActions.replaceChildren();
     commitActions.hidden = true;
     activeChange = "";
-    selectCommit("");
     if (repoState) renderGit(repoState);
     if (wasShowing && restoreFocus) restoreEditorFocus();
   }
@@ -245,14 +243,6 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     diffContent.textContent = "正在读取…";
     diffContent.scrollTo(0, 0);
     focusDiff();
-  }
-
-  function selectCommit(hash: string) {
-    activeCommit = hash;
-    for (const row of history.querySelectorAll<HTMLButtonElement>("[aria-current], [data-hash]")) {
-      if (row.dataset.hash === hash) row.setAttribute("aria-current", "true");
-      else row.removeAttribute("aria-current");
-    }
   }
 
   function renderDiff(text: string, untracked: boolean) {
@@ -302,7 +292,6 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     const untracked = change.status === "??";
     const scope = untracked ? "未跟踪文件" : staged ? "暂存的更改" : "工作区更改";
     activeChange = `${staged}:${change.path}`;
-    selectCommit("");
     commitActions.replaceChildren();
     commitActions.hidden = true;
     if (repoState) renderGit(repoState);
@@ -323,54 +312,47 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     }
   }
 
-  function showCommitList(repo: Repository, commit: Commit, files: Change[]) {
-    ++diffSequence;
-    const shortHash = commit.hash.slice(0, 8);
-    commitActions.replaceChildren();
-    commitActions.hidden = true;
-    setGitHeading(`提交 ${shortHash}  ›  ${commit.subject || "无提交说明"}`, `提交 ${shortHash}`);
-    const content = element("div", "commit-details");
-    content.append(
-      element("p", "commit-detail-meta", `${commit.author} · ${commit.date} · ${files.length} 个变更文件`),
-    );
-    if (!files.length) content.append(element("p", "repository-note", "此提交没有文件变更"));
-    for (const file of files) {
-      content.append(changeRow(file, file.status[0], () => void showCommitFile(repo, commit, files, file, "diff")));
+  async function toggleCommit(repo: Repository, commit: Commit, row: HTMLButtonElement) {
+    const expanded = history.querySelector('.scm-commit[aria-expanded="true"]');
+    if (expanded) {
+      expanded.setAttribute("aria-expanded", "false");
+      expanded.nextElementSibling?.remove();
+      if (expanded === row) return;
     }
-    diffContent.replaceChildren(content);
-    diffContent.scrollTo(0, 0);
-  }
 
-  async function openCommit(repo: Repository, commit: Commit) {
-    const seq = ++diffSequence;
-    const shortHash = commit.hash.slice(0, 8);
-    selectCommit(commit.hash);
-    activeChange = "";
-    if (repoState) renderGit(repoState);
-    commitActions.replaceChildren();
-    commitActions.hidden = true;
-    openGitEditor(`提交 ${shortHash}  ›  ${commit.subject || "无提交说明"}`, `提交 ${shortHash}`);
+    row.setAttribute("aria-expanded", "true");
+    const list = element("div", "commit-files");
+    list.append(element("p", "repository-note", "正在读取改动文件…"));
+    row.after(list);
     try {
       const files = await invoke<Change[]>("repository_commit_files", { root: repo.root, hash: commit.hash });
-      if (seq === diffSequence) showCommitList(repo, commit, files);
+      if (!list.isConnected) return;
+      const nameCounts = new Map<string, number>();
+      for (const file of files) {
+        const name = basename(file.path);
+        nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+      }
+      list.replaceChildren(...files.map((file) => changeRow(file, file.status[0],
+        () => void showCommitFile(repo, commit, file, "diff"), nameCounts.get(basename(file.path)) !== 1)));
+      if (!files.length) list.append(element("p", "repository-note", "此提交没有文件变更"));
     } catch (error) {
-      if (seq === diffSequence) diffContent.replaceChildren(element("p", "repository-note", String(error)));
+      if (list.isConnected) list.replaceChildren(element("p", "repository-note", `无法读取改动文件：${String(error)}`));
     }
   }
 
-  async function showCommitFile(repo: Repository, commit: Commit, files: Change[], file: Change, mode: "diff" | "content" | "before") {
+  async function showCommitFile(repo: Repository, commit: Commit, file: Change, mode: "diff" | "content" | "before") {
     const seq = ++diffSequence;
+    if (activeChange) {
+      activeChange = "";
+      if (repoState) renderGit(repoState);
+    }
     const snapshotMode = file.status === "D" ? "before" : "content";
-    const back = button("commit-action", "‹ 提交文件", () => {
-      showCommitList(repo, commit, files);
-      diffContent.focus();
-    });
-    const diff = button("commit-action", "差异", () => void showCommitFile(repo, commit, files, file, "diff"));
+    const diff = button("commit-action", "差异", () => void showCommitFile(repo, commit, file, "diff"));
     const snapshot = button("commit-action", snapshotMode === "before" ? "删除前的内容" : "提交时的内容",
-      () => void showCommitFile(repo, commit, files, file, snapshotMode));
+      () => void showCommitFile(repo, commit, file, snapshotMode));
     diff.setAttribute("aria-pressed", String(mode === "diff"));
     snapshot.setAttribute("aria-pressed", String(mode !== "diff"));
-    commitActions.replaceChildren(back, diff, snapshot);
+    commitActions.replaceChildren(diff, snapshot);
     commitActions.hidden = false;
     const shortHash = commit.hash.slice(0, 8);
     openGitEditor(`提交 ${shortHash}  ›  ${file.path}`, `${basename(file.path)} · ${shortHash}`);
@@ -384,7 +366,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     }
   }
 
-  function changeRow(change: Change, status: string, action: () => void) {
+  function changeRow(change: Change, status: string, action: () => void, showParent = true) {
     const row = button("repository-row scm-row", "", action);
     row.title = change.previous_path ? `${change.previous_path} → ${change.path}` : change.path;
     const name = basename(change.path);
@@ -393,7 +375,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     icon.setAttribute("aria-hidden", "true");
     row.append(icon, element("span", "row-name", name));
     const parent = change.path.slice(0, -(name.length + 1));
-    if (parent) row.append(element("span", "scm-path", parent));
+    if (showParent && parent) row.append(element("span", "scm-path", parent));
     row.append(element("span", `scm-status scm-status-${status}`, status));
     return row;
   }
@@ -457,10 +439,9 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
       for (const commit of page.commits) {
         const item = element("li", "");
         const shortHash = commit.hash.slice(0, 8);
-        const row = button("scm-commit", "", () => void openCommit(repo, commit));
-        row.dataset.hash = commit.hash;
+        const row = button("scm-commit", "", () => void toggleCommit(repo, commit, row));
+        row.setAttribute("aria-expanded", "false");
         row.title = `${commit.hash} · ${commit.author} · ${commit.date}\n${commit.subject}`;
-        if (activeCommit === commit.hash) row.setAttribute("aria-current", "true");
         row.append(element("span", "commit-subject", commit.subject || "无提交说明"),
           element("span", "commit-meta", `${shortHash} · ${commit.date} · ${commit.author}`));
         item.append(row);
