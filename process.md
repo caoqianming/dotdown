@@ -6,11 +6,12 @@
 
 ## 2026-12-07
 
-### 开发中：项目排序与工作区工具栏
+### 已发布：v0.11.0（GitHub + Gitee，项目排序与工作区工具栏）
 
 - 项目和目录使用统一的展开箭头。项目手柄支持拖动与键盘排序，重启后恢复顺序。
 - 顶部保留常用文件操作，将另存为、添加项目文件夹和导出集中到更多菜单。页面右键不再显示 WebView 默认菜单，文档标签保留自身的右键操作。
 - 切换主题时同步更新 Windows 原生标题栏。
+- 9 项前端测试和 7 项 Rust 测试通过。两端最新版接口均返回 v0.11.0，公开下载的 Windows x64 安装包和免安装版均与本地构建的 SHA-256 一致。[GitHub](https://github.com/caoqianming/dotdown/releases/tag/v0.11.0) · [Gitee](https://gitee.com/caoqianming/dotdown/releases/tag/v0.11.0)
 
 ### 已发布：v0.10.0（GitHub + Gitee，终端会话与顶部更新按钮）
 
