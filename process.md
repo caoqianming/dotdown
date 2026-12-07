@@ -4,11 +4,16 @@
 >
 > 注：项目原名 mdview，2026-06-11 更名为 **Dotdown**；下方旧记录中的 `mdview*` 为更名前内容。
 
-## 2026-12-07 · 标签、视图偏好与应用内升级
+## 2026-12-07
+
+### 已发布：v0.8.0（GitHub + Gitee，视图偏好与应用内升级）
 
 - 首次启动和关闭最后一个标签后显示空工作区，旧会话中的空白占位标签和原始欢迎文档自动清理。
 - 大纲与视图按钮集中排列，打开文件沿用上次选择。
 - Windows 更新下载完成后可在应用内确认安装并重启，安装前保存会话并复核文件摘要。
+
+- GitHub 和 Gitee 均已将 v0.8.0 列为最新版。两个平台公开下载的 Windows x64 安装包与免安装版均已通过 SHA-256 校验。
+  [GitHub](https://github.com/caoqianming/dotdown/releases/tag/v0.8.0) · [Gitee](https://gitee.com/caoqianming/dotdown/releases/tag/v0.8.0)
 
 ## 里程碑总览
 
