@@ -6,10 +6,11 @@
 
 ## 2026-12-11
 
-### v0.13.0（项目文件编辑与同名标签提示）
+### 已发布：v0.13.0（GitHub + Gitee，项目文件编辑与同名标签提示）
 
 - 点击资源管理器中的源码或配置文件即可编辑，支持保存、另存为和查找替换。
 - 同名文件的标签显示目录后缀，打开、关闭或另存为后自动更新。
+- 9 项前端测试和 9 项 Rust 测试通过。两端均已发布 Windows x64 安装包和免安装版。[GitHub](https://github.com/caoqianming/dotdown/releases/tag/v0.13.0) · [Gitee](https://gitee.com/caoqianming/dotdown/releases/tag/v0.13.0)
 
 ### 已发布：v0.12.0（GitHub + Gitee，源码缩略图与工作区自动刷新）
 
