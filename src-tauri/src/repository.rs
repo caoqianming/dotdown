@@ -440,6 +440,106 @@ fn validate_relative_path(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Debug, PartialEq, Serialize)]
+pub struct LineHunk {
+    start: usize,
+    added: usize,
+    removed: usize,
+}
+
+#[derive(Serialize)]
+pub struct FileChanges {
+    git_dirs: Vec<String>,
+    new_file: bool,
+    hunks: Vec<LineHunk>,
+}
+
+// Zero-context patch headers give positions in the current file, even for staged edits.
+fn line_hunk(line: &str) -> Option<LineHunk> {
+    fn range(s: &str) -> Option<(usize, usize)> {
+        let (start, count) = s.split_once(',').unwrap_or((s, "1"));
+        Some((start.parse().ok()?, count.parse().ok()?))
+    }
+    let header = line.strip_prefix("@@ -")?.split_once(" @@")?.0;
+    let (before, after) = header.split_once(" +")?;
+    let (_, removed) = range(before)?;
+    let (start, added) = range(after)?;
+    Some(LineHunk {
+        start,
+        added,
+        removed,
+    })
+}
+
+fn file_changes(path: &Path) -> Result<FileChanges, String> {
+    let parent = path
+        .parent()
+        .and_then(Path::to_str)
+        .ok_or("无效的文件路径")?;
+    let parent = if parent.is_empty() { "." } else { parent };
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("缺少文件名")?;
+    let dirs = git(
+        parent,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--absolute-git-dir",
+            "--git-common-dir",
+        ],
+    )?;
+    let mut git_dirs: Vec<_> = dirs.lines().map(str::to_owned).collect();
+    git_dirs.dedup();
+    let status = git(
+        parent,
+        &[
+            "--literal-pathspecs",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--no-renames",
+            "--untracked-files=all",
+            "--",
+            name,
+        ],
+    )?;
+    let new_file = status.starts_with("??") || status.starts_with('A') || status.starts_with(" A");
+    let hunks = if new_file || status.is_empty() {
+        Vec::new()
+    } else {
+        let patch = git(
+            parent,
+            &[
+                "--literal-pathspecs",
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-renames",
+                "--unified=0",
+                "--inter-hunk-context=0",
+                "HEAD",
+                "--",
+                name,
+            ],
+        )?;
+        patch.lines().filter_map(line_hunk).collect()
+    };
+    Ok(FileChanges {
+        git_dirs,
+        new_file,
+        hunks,
+    })
+}
+
+#[tauri::command]
+pub async fn source_file_changes(path: String) -> Result<FileChanges, String> {
+    tauri::async_runtime::spawn_blocking(move || file_changes(Path::new(&path)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn repository_diff(
     root: String,
@@ -474,6 +574,64 @@ pub async fn repository_diff(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_hunks_follow_the_working_file_across_staging_and_commit() {
+        let repo = tempfile::tempdir().unwrap();
+        let root = repo.path().to_str().unwrap();
+        git(root, &["init", "--initial-branch=main"]).unwrap();
+        git(root, &["config", "user.name", "Test"]).unwrap();
+        git(root, &["config", "user.email", "test@example.invalid"]).unwrap();
+        let dir = repo.path().join("src");
+        fs::create_dir(&dir).unwrap();
+        let file = dir.join("[测试] a.ts");
+        fs::write(&file, "drop\none\ntwo\nthree\nfour\nfive\n").unwrap();
+        assert!(file_changes(&file).unwrap().new_file);
+        git(root, &["add", "-A"]).unwrap();
+        assert!(file_changes(&file).unwrap().new_file);
+        git(
+            root,
+            &["-c", "commit.gpgsign=false", "commit", "-m", "initial"],
+        )
+        .unwrap();
+
+        fs::write(&file, "one\ntwo\nTHREE\nfour\nfive\n").unwrap();
+        git(root, &["add", "-A"]).unwrap();
+        fs::write(&file, "one\ntwo\nTHREE\nfour\nfive\nsix\nseven\n").unwrap();
+        let changes = file_changes(&file).unwrap();
+        assert!(!changes.new_file);
+        assert!(changes
+            .git_dirs
+            .iter()
+            .all(|dir| Path::new(dir).is_absolute()));
+        assert_eq!(
+            changes.hunks,
+            [
+                LineHunk {
+                    start: 0,
+                    added: 0,
+                    removed: 1
+                },
+                LineHunk {
+                    start: 3,
+                    added: 1,
+                    removed: 1
+                },
+                LineHunk {
+                    start: 6,
+                    added: 2,
+                    removed: 0
+                },
+            ]
+        );
+        git(
+            root,
+            &["-c", "commit.gpgsign=false", "commit", "-am", "latest"],
+        )
+        .unwrap();
+        let clean = file_changes(&file).unwrap();
+        assert!(clean.hunks.is_empty() && !clean.new_file);
+    }
 
     #[test]
     fn parses_renames_unicode_and_untracked_paths() {

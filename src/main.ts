@@ -29,6 +29,7 @@ import katexPlugin from "@vscode/markdown-it-katex";
 import mathDelimiters from "./math-delimiters";
 import { fileMark, setupRepository } from "./repository";
 import { monitorDirectories } from "./disk-changes";
+import { sourceMinimap, watchMinimap } from "./source-minimap";
 import hljs from "highlight.js";
 import mermaid from "mermaid";
 import "katex/dist/katex.min.css";
@@ -431,6 +432,7 @@ function makeState(doc: string, path: string | null = null): EditorState {
     doc,
     extensions: [
       basicSetup,
+      path && isSource(path) ? sourceMinimap(path) : [],
       languageCompartment.of(isSource(path) ? [] : markdown({ base: markdownLanguage, codeLanguages: languages })),
       EditorState.readOnly.of(isSource(path)),
       themeCompartment.of(editorThemeExt()),
@@ -2251,6 +2253,7 @@ async function init() {
   });
   const reconcile = monitorDirectories(watch => {
     workspace.watchDirectories(watch);
+    watchMinimap(editor, watch);
     for (const tab of tabs) {
       if (!tab.path) continue;
       const parent = tab.path.slice(0, Math.max(tab.path.lastIndexOf("/"), tab.path.lastIndexOf("\\")) + 1);

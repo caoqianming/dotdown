@@ -155,6 +155,7 @@ pub fn run() {
             repository::repository_commit_files,
             repository::repository_commit_file,
             repository::repository_diff,
+            repository::source_file_changes,
             repository::repository_read,
             updates::download_update,
             updates::install_update,

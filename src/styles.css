@@ -1486,6 +1486,50 @@ body.is-resizing {
 .source-reading .cm-editor, .source-reading .cm-gutters { background: var(--bg); }
 .source-reading .cm-gutters { color: var(--muted); }
 .source-reading .cm-lineNumbers .cm-gutterElement { padding-inline: 10px; }
+.source-reading .cm-editor {
+  --map-width: clamp(54px, 7vw, 104px);
+  --source-added: #238147;
+  --source-modified: #2678ba;
+  --source-deleted: #c33842;
+  padding-inline-end: var(--map-width);
+}
+:root[data-theme="dark"] .source-reading .cm-editor {
+  --source-added: #63b887;
+  --source-modified: #65a9df;
+  --source-deleted: #ef8187;
+}
+.source-minimap {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: var(--map-width);
+  overflow: hidden;
+  border-inline-start: 1px solid var(--border);
+  background: var(--bg-alt);
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+}
+.source-minimap:focus-visible { outline-offset: -2px; }
+.source-minimap canvas { display: block; width: 100%; height: 100%; }
+.minimap-viewport {
+  position: absolute;
+  inset-inline: 0;
+  border-block: 1px solid color-mix(in srgb, var(--muted) 50%, transparent);
+  background: color-mix(in srgb, var(--muted) 12%, transparent);
+  pointer-events: none;
+}
+.source-minimap:is(:hover, :focus-visible) .minimap-viewport {
+  background: color-mix(in srgb, var(--muted) 23%, transparent);
+}
+.cm-source-changes { width: 6px; }
+.source-mark { display: block; width: 3px; height: 100%; }
+.source-mark.mark-added { background: var(--source-added); }
+.source-mark.mark-modified { background: var(--source-modified); }
+.source-mark.mark-deleted {
+  height: 0; width: 0;
+  border-block: 4px solid transparent;
+  border-left: 6px solid var(--source-deleted);
+}
 .diff-reading .panes, .diff-reading #status-words { display: none; }
 .git-editor { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .git-content {
