@@ -512,9 +512,38 @@ function reorderTab(srcId: number, destId: number) {
   saveSession();
 }
 
+/** 对同名文件，取能区分它的最短父目录后缀。 */
+function tabDirectories() {
+  const groups = new Map<string, { id: number; dirs: string[]; keys: string[] }[]>();
+  for (const { id, path } of tabs) {
+    if (!path) continue;
+    const keys = pathKey(path).split("/");
+    const filename = keys.pop()!;
+    const group = groups.get(filename) ?? [];
+    group.push({ id, dirs: path.split(/[\\/]/).slice(0, -1), keys });
+    groups.set(filename, group);
+  }
+
+  const labels = new Map<number, string>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    for (const file of group) {
+      let depth = 1;
+      while (depth < file.keys.length) {
+        const suffix = file.keys.slice(-depth).join("/");
+        if (!group.some(other => other !== file && other.keys.slice(-depth).join("/") === suffix)) break;
+        depth++;
+      }
+      labels.set(file.id, file.dirs.slice(-depth).join("/") || "/");
+    }
+  }
+  return labels;
+}
+
 function renderTabs() {
   tabbarEl.innerHTML = "";
   tabNameEls.clear();
+  const directories = tabDirectories();
   for (const t of tabs) {
     const el = document.createElement("div");
     el.className = "tab" + (t.id === activeId ? " active" : "");
@@ -565,6 +594,15 @@ function renderTabs() {
     name.textContent = (isDirty(t) ? "● " : "") + nameOf(t);
     el.appendChild(name);
     tabNameEls.set(t.id, name);
+
+    const directory = directories.get(t.id);
+    if (directory) {
+      const context = document.createElement("span");
+      context.className = "tab-directory";
+      context.textContent = directory;
+      el.classList.add("has-directory");
+      el.appendChild(context);
+    }
 
     const close = document.createElement("button");
     close.className = "tab-close";
