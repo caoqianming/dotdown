@@ -24,6 +24,36 @@ fn within(root: &str, path: &str) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
+pub async fn repository_create_entry(root: String, parent: String, name: String, directory: bool) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || create_entry(&root, &parent, &name, directory))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn create_entry(root: &str, parent: &str, name: &str, directory: bool) -> Result<String, String> {
+    let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"))
+            .is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"));
+    if name.is_empty() || name.ends_with([' ', '.']) || name.eq_ignore_ascii_case(".git") || reserved
+        || name.chars().any(|c| c.is_control() || r#"\/:*?"<>|"#.contains(c))
+    {
+        return Err("请输入有效的文件或文件夹名称，不能包含路径或保留名称。".into());
+    }
+    let destination = within(root, parent)?.join(name);
+    let result = if directory {
+        fs::create_dir(&destination)
+    } else {
+        fs::OpenOptions::new().write(true).create_new(true).open(&destination).map(drop)
+    };
+    result.map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => "同名文件或文件夹已存在。".to_string(),
+        _ => format!("无法创建「{name}」：{e}"),
+    })?;
+    Ok(Path::new(parent).join(name).to_string_lossy().into_owned())
+}
+
+#[tauri::command]
 pub async fn repository_entries(root: String, path: String) -> Result<Vec<Entry>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let directory = within(&root, &path)?;
@@ -718,6 +748,22 @@ mod tests {
             commit_file_text(root, &deletion, "新 文件.txt", true).unwrap(),
             "original\n"
         );
+    }
+
+    #[test]
+    fn creates_children_without_overwriting_or_leaving_the_project() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().to_str().unwrap();
+        let parent = create_entry(root, root, "笔记", true).unwrap();
+        let file = create_entry(root, &parent, "说明.md", false).unwrap();
+        fs::write(&file, "保留内容").unwrap();
+        assert!(create_entry(root, &parent, "说明.md", false).is_err());
+        assert_eq!(read_text(Path::new(&file)).unwrap(), "保留内容");
+        assert!(create_entry(root, root, "笔记", true).is_err());
+        for name in ["", "..", "../other", r"sub\entry", "a:b", "NUL.txt", "name.", "file "] {
+            assert!(create_entry(root, &parent, name, false).is_err());
+        }
+        assert!(create_entry(&parent, root, "outside", false).is_err());
     }
 
     #[test]

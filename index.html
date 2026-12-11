@@ -21,6 +21,7 @@
   <body>
     <div id="app" class="mode-preview">
       <header class="toolbar">
+        <div class="app-brand" data-tauri-drag-region><img src="/app-icon.svg" alt="" draggable="false" /><span>Dotdown</span></div>
         <div class="group file-tools" role="group" aria-label="文件操作">
           <button id="btn-new" class="file-tool" title="新建 (Ctrl+N)" aria-label="新建">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8Zm0 0v5h5M8 14h8m-4-4v8"/></svg><span>新建</span>
@@ -28,21 +29,23 @@
           <button id="btn-open" class="file-tool" title="打开 (Ctrl+O)" aria-label="打开">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17V5h6l2 3h8v3M3 19l2.5-8H22l-3 8Z"/></svg><span>打开</span>
           </button>
-          <div class="recent-wrap">
-            <button id="btn-recent" class="file-tool" title="最近打开" aria-label="最近打开" aria-controls="recent-menu" aria-expanded="false">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5M3.7 10a8.5 8.5 0 1 1 .8 6M12 7v5l3.5 2"/></svg>
-            </button>
-            <div id="recent-menu" class="recent-menu" hidden></div>
-          </div>
-          <span class="view-separator" aria-hidden="true"></span>
           <button id="btn-save" class="file-tool" title="保存 (Ctrl+S)" aria-label="保存">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h13l3 3v15H4ZM8 3v6h8V3M8 21v-8h8v8"/></svg><span>保存</span>
           </button>
+        </div>
+        <div class="titlebar-space" data-tauri-drag-region></div>
+        <div class="group" role="group" aria-label="应用操作">
+          <button id="toolbar-update" type="button" hidden></button>
+          <button id="btn-search" class="file-tool" aria-label="查找" title="查找 (Ctrl+F)">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          </button>
           <div class="recent-wrap">
-            <button id="btn-file-actions" class="file-tool" title="更多文件操作" aria-label="更多文件操作" aria-controls="file-menu" aria-expanded="false">
+            <button id="btn-file-actions" class="file-tool" title="更多" aria-label="更多" aria-controls="file-menu" aria-expanded="false">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
             </button>
             <div id="file-menu" class="recent-menu menu-compact" hidden>
+              <button id="btn-recent" class="menu-item" aria-controls="recent-menu" aria-expanded="false">最近打开<span class="recent-chevron" aria-hidden="true">›</span></button>
+              <div id="recent-menu" hidden></div>
               <button id="btn-folder" class="menu-item">添加项目文件夹</button>
               <button id="btn-saveas" class="menu-item" disabled>另存为<span class="menu-key">Ctrl+Shift+S</span></button>
               <hr />
@@ -51,29 +54,17 @@
                 <button id="btn-docx" class="menu-item">导出 Word（.docx）</button>
                 <button id="btn-html" class="menu-item">导出 HTML</button>
               </fieldset>
+              <hr />
+              <button id="btn-theme" class="menu-item">主题<span id="theme-mode" class="menu-key">跟随系统</span></button>
+              <button id="btn-settings" class="menu-item">设置</button>
+              <button id="btn-about" class="menu-item">关于 / 帮助</button>
             </div>
           </div>
         </div>
-        <div class="title" id="doc-title">Dotdown</div>
-        <div class="group view-modes" role="group" aria-label="文档视图">
-          <button id="btn-outline" title="显示或收起大纲 (Ctrl+\)">大纲</button>
-          <span class="view-separator" aria-hidden="true"></span>
-          <button id="mode-editor" data-mode="editor" title="仅编辑">编辑</button>
-          <button id="mode-split" data-mode="split" title="分栏">分栏</button>
-          <button id="mode-preview" data-mode="preview" class="active" title="仅预览">预览</button>
-        </div>
-        <div class="group">
-          <button id="toolbar-update" type="button" hidden></button>
-          <button id="btn-search" title="查找 (Ctrl+F)">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-          </button>
-          <button id="btn-theme" title="切换主题">🌙</button>
-          <button id="btn-settings" title="设置">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
-          </button>
-          <button id="btn-about" title="关于 / 帮助">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
-          </button>
+        <div id="window-controls" class="window-controls" role="group" aria-label="窗口控制" hidden>
+          <button id="window-minimize" title="最小化" aria-label="最小化"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5h11"/></svg></button>
+          <button id="window-maximize" title="最大化" aria-label="最大化"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="maximize-icon" d="M3 3h10v10H3z"/><path class="restore-icon" d="M5.5 4V2.5h8v8H12M2.5 5.5h8v8h-8z"/></svg></button>
+          <button id="window-close" title="关闭窗口" aria-label="关闭窗口"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13"/></svg></button>
         </div>
       </header>
       <div class="workbench">
@@ -92,7 +83,9 @@
         <aside id="repository" class="repository" aria-labelledby="repository-view-title" hidden>
           <div class="repository-heading">
             <strong id="repository-view-title">资源管理器</strong>
-            <button id="repository-open" title="添加文件夹" aria-label="添加文件夹">＋</button>
+            <button id="repository-new-file" title="新建文件" aria-label="新建文件" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8Zm0 0v5h5M8 14h8m-4-4v8"/></svg></button>
+            <button id="repository-new-directory" title="新建文件夹" aria-label="新建文件夹" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h6l2 2h10v12H3zM9 14h6m-3-3v6"/></svg></button>
+            <button id="repository-open" title="添加已有项目文件夹" aria-label="添加已有项目文件夹">＋</button>
             <button id="repository-refresh" title="刷新当前项目的文件和 Git" aria-label="刷新当前项目的文件和 Git" disabled>↻</button>
           </div>
           <div id="repository-empty" class="repository-empty">
@@ -124,13 +117,23 @@
               <button id="git-tab-open" class="git-tab-open"></button>
               <button id="git-close" class="tab-close" title="关闭差异" aria-label="关闭差异">×</button>
             </div>
+            <div class="view-modes" role="group" aria-label="文档视图">
+              <button id="btn-outline" title="显示或收起大纲 (Ctrl+\)">大纲</button>
+              <span class="view-separator" aria-hidden="true"></span>
+              <button id="mode-editor" data-mode="editor" title="仅编辑">编辑</button>
+              <button id="mode-split" data-mode="split" title="分栏">分栏</button>
+              <button id="mode-preview" data-mode="preview" class="active" title="仅预览">预览</button>
+            </div>
           </div>
           <section id="git-editor" class="git-editor" aria-labelledby="git-title" hidden>
             <div id="git-title" class="git-title"></div>
             <div id="git-commit-actions" class="git-commit-actions" hidden></div>
             <div id="git-content" class="git-content" tabindex="0"></div>
           </section>
-          <p class="empty-hint">打开文件或新建文档</p>
+          <div class="empty-actions" role="group" aria-label="开始使用">
+            <button id="empty-open">打开文件<kbd>Ctrl+O</kbd></button>
+            <button id="empty-new">新建文件<kbd>Ctrl+N</kbd></button>
+          </div>
       <main class="panes">
         <div id="search-bar" class="search-bar" hidden>
           <button id="search-toggle-replace" class="search-toggle" title="切换替换 (Ctrl+H)">▸</button>
@@ -184,6 +187,20 @@
       </footer>
     </div>
 
+    <dialog id="create-entry-dialog" aria-labelledby="create-entry-title">
+      <form id="create-entry-form">
+        <h2 id="create-entry-title"></h2>
+        <p id="create-entry-parent"></p>
+        <label for="create-entry-name">名称</label>
+        <input id="create-entry-name" required autocomplete="off" spellcheck="false" aria-describedby="create-entry-parent create-entry-error" />
+        <p id="create-entry-error" role="alert" hidden></p>
+        <div class="create-entry-actions">
+          <button id="create-entry-cancel" type="button">取消</button>
+          <button id="create-entry-submit" type="submit">创建</button>
+        </div>
+      </form>
+    </dialog>
+
     <!-- 关于 / 帮助 弹窗 -->
     <div id="about-overlay" class="modal-overlay" hidden>
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="about-title">
@@ -214,10 +231,10 @@
           <li><b>分栏编辑</b>：左侧源码（CodeMirror）+ 右侧实时预览（markdown-it）</li>
           <li><b>多标签页</b>：并行打开多个文档，按路径去重，未保存以 ● 标记</li>
           <li><b>会话恢复</b>：重启自动还原上次打开的标签</li>
-          <li><b>最近打开</b>：工具栏「最近」下拉一键重开近期文件</li>
+          <li><b>最近打开</b>：在顶栏的「更多 → 最近打开」中重开近期文件</li>
           <li><b>大纲侧栏</b>：标题目录，点击平滑跳转</li>
           <li><b>深色模式</b>：浅色 / 深色 / 跟随系统三态切换</li>
-          <li><b>设置面板</b>：齿轮按钮汇集主题、字号、自动换行、大纲，改动即时生效</li>
+          <li><b>设置面板</b>：在「更多 → 设置」中调整主题、字号、自动换行和大纲</li>
           <li><b>视图切换</b>：编辑 / 分栏 / 预览；编辑器 → 预览滚动同步</li>
           <li><b>查找替换</b>：Ctrl+F 查找、Ctrl+H 替换，编辑器与预览均可逐个高亮跳转</li>
           <li><b>字数统计</b>：底部状态栏实时显示字数 / 字符 / 行，选区另计</li>

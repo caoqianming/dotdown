@@ -94,7 +94,7 @@ LF，否则打开 CRLF 文件会被误判为已编辑），即 `eol(docOf(tab)) 
 控制左右面板显隐，无需 JS 重排。默认 **预览** 模式，并记住上次选择（`localStorage`
 key `dotdown.mode`）。
 
-大纲开关与三个视图按钮集中在工具栏。打开、新建和切换文档均沿用当前选择。
+单行标题栏高 36px，左侧为文件操作，中间支持拖动和双击最大化，右侧为查找、更多和窗口控制。大纲开关与三个视图按钮位于文档页签右侧，空工作区、源码和 Git 差异视图会收起这些按钮。打开、新建和切换文档均沿用当前选择。
 
 ### 4.4 会话恢复
 
@@ -123,13 +123,13 @@ interface PersistedTab {
 
 ### 4.5 主题（深色模式）
 
-三态：浅色 / 深色 / 跟随系统，工具栏按钮循环切换，选择存于 `localStorage`（key `dotdown.theme`）。
+三态：浅色 / 深色 / 跟随系统，「更多 → 主题」循环切换，选择存于 `localStorage`（key `dotdown.theme`）。
 
 - **UI 换肤**：CSS 变量 + `:root[data-theme="dark"]` 覆盖；`index.html` 头部内联
   脚本在首屏前设好 `data-theme`，避免启动闪白。
 - **编辑器换肤**：CodeMirror 用 `Compartment` 包裹主题（深色用 `oneDark`），运行时
   `reconfigure` 切换；切标签时按当前主题重配，保证各标签观感一致。
-- Windows 原生标题栏通过 `Window.setTheme` 同步主题。跟随系统时将原生主题设为 `null`，网页监听 `prefers-color-scheme` 变化。
+- Windows 窗口通过 `Window.setTheme` 同步主题。跟随系统时将原生主题设为 `null`，网页监听 `prefers-color-scheme` 变化。
 
 ### 4.6 大纲侧栏
 
@@ -137,7 +137,7 @@ interface PersistedTab {
 给每个标题分配 `id` 并生成可点击项，点击 `scrollIntoView` 平滑跳转预览；标题元素带
 `data-line`（见 §4.7），点击**同时把编辑器光标定位到对应源码行**并滚到视口顶部——
 期间 `suspendScrollSync` 暂停双向同步防两侧互拽。按标题层级缩进。
-工具栏按钮或 Ctrl+\ 开关，状态存于 `localStorage`（key `dotdown.outline`）。
+页签行的大纲按钮或 Ctrl+\ 开关，状态存于 `localStorage`（key `dotdown.outline`）。
 **默认展开**：无记录时默认开，仅当用户上次显式关闭（`"0"`）才保持收起。
 
 注意：视图模式切换用 `classList` 增删 `mode-*`，避免覆盖 `outline-open` 类。
@@ -184,7 +184,7 @@ interface PersistedTab {
 
 ### 4.8 关于 / 帮助弹窗
 
-工具栏 ⓘ 按钮打开模态弹窗，展示软件信息、功能介绍、快捷键、技术栈；版本号经
+「更多 → 关于 / 帮助」打开模态弹窗，展示软件信息、功能介绍、快捷键、技术栈；版本号经
 `@tauri-apps/api/app` 的 `getVersion()` 动态读取。关闭：× / 点遮罩 / Esc。
 弹窗用同一套 CSS 变量随主题换肤。
 
@@ -260,7 +260,7 @@ Windows 上先选择保存路径，再通过 WebView2 的 `PrintToPdf` 按 A4 �
 
 ### 4.14 最近打开历史（v0.2.7）
 
-工具栏的历史记录按钮列出近期打开或保存过的**已存盘文件**，点击经 `loadPath` 一键重开。
+「更多 → 最近打开」列出近期打开或保存过的**已存盘文件**，点击经 `loadPath` 一键重开。
 
 - **存储**：`localStorage` 键 `dotdown.recent`,数组 `{ path, name, ts }`,去重置顶、限长
   `RECENT_MAX=15`。只存路径不存内容,与**会话恢复**正交——会话恢复的是「上次关窗时开着的标签」,
@@ -293,7 +293,7 @@ Windows 上先选择保存路径，再通过 WebView2 的 `PrintToPdf` 按 A4 �
 
 ### 4.17 导出（PDF / HTML / Word）
 
-工具栏「更多文件操作」菜单收纳三项导出，复用最近文件菜单的位置与样式（`.recent-wrap` + `.recent-menu`，
+顶栏「更多」菜单收纳三项导出，复用最近文件菜单的位置与样式（`.recent-wrap` + `.recent-menu`，
 紧凑单行项 `.menu-item`）；点项执行后收起，点菜单外或 `Esc` 关闭。`Ctrl+P` 仍直达 PDF。
 
 - **导出 PDF**：见 §4.9。
@@ -375,10 +375,10 @@ KaTeX 在 `md.render` 阶段**同步**渲染为 HTML（spans + MathML），无�
 
 ### 4.22 统一设置面板（v0.3.3）
 
-工具栏齿轮按钮打开**设置弹窗**，把原本散在各处（主题按钮、大纲按钮）的配置和新增的可调项
+「更多 → 设置」打开**设置弹窗**，把原本散在各处（主题按钮、大纲按钮）的配置和新增的可调项
 汇到一处，改动**即时生效并持久化**：
 
-- **主题**：浅色 / 深色 / 跟随系统（radio），与工具栏 🌙 按钮共用 `dotdown.theme`，改完即 `applyTheme()`。
+- **主题**：浅色 / 深色 / 跟随系统（radio），与「更多 → 主题」共用 `dotdown.theme`，改完即 `applyTheme()`。
 - **编辑器字号**（11–24px）：CodeMirror 用 `fontCompartment` 包 `EditorView.theme({"&":{fontSize}})`，
   运行时 `reconfigure` 切换。存 `dotdown.editorFontSize`。
 - **预览字号**（12–24px）：`.markdown-body` 的 `font-size: var(--preview-font)`，设根节点 CSS 变量即可。

@@ -1,5 +1,5 @@
 import DOMPurify from "dompurify";
-import { Channel, invoke, convertFileSrc } from "@tauri-apps/api/core";
+import { Channel, invoke, convertFileSrc, isTauri } from "@tauri-apps/api/core";
 import { open, save, message, ask } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -254,7 +254,6 @@ let tabSeq = 0;
 
 // ---------- DOM 引用 ----------
 const previewEl = document.getElementById("preview") as HTMLElement;
-const titleEl = document.getElementById("doc-title") as HTMLElement;
 const appEl = document.getElementById("app") as HTMLElement;
 const tabbarEl = document.getElementById("tabbar") as HTMLElement;
 const previewPane = document.querySelector(".pane-preview") as HTMLElement;
@@ -286,18 +285,7 @@ function editorThemeExt() {
   return isDark() ? oneDark : [];
 }
 
-// Lucide 扁平图标（MIT），用 currentColor 自适应明暗
-const ICON_WRAP = (inner: string) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
-const THEME_ICON: Record<ThemeMode, string> = {
-  light: ICON_WRAP(
-    '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
-  ),
-  dark: ICON_WRAP('<path d="M12 3a6.364 6.364 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'),
-  system: ICON_WRAP(
-    '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
-  ),
-};
+const themeNames: Record<ThemeMode, string> = { light: "浅色", dark: "深色", system: "跟随系统" };
 
 /** 应用主题：设置根节点 data-theme、重配编辑器主题、刷新按钮。 */
 function applyTheme() {
@@ -307,12 +295,7 @@ function applyTheme() {
   // Mermaid 主题随明暗切换：若预览里有图表则按新主题重渲染
   ensureMermaidTheme();
   if (previewEl.querySelector("pre.mermaid")) renderPreview();
-  const btn = document.getElementById("btn-theme");
-  if (btn) {
-    const name: Record<ThemeMode, string> = { light: "浅色", dark: "深色", system: "跟随系统" };
-    btn.innerHTML = THEME_ICON[themeMode];
-    btn.title = `主题：${name[themeMode]}（点击切换）`;
-  }
+  document.getElementById("theme-mode")!.textContent = themeNames[themeMode];
 }
 
 function cycleTheme() {
@@ -664,13 +647,34 @@ function forceRepaint() {
 }
 
 // ---------- 标题栏 ----------
+function bindWindowControls() {
+  if (!isTauri()) return;
+  const appWindow = getCurrentWindow();
+  const maximize = document.getElementById("window-maximize")!;
+  const syncMaximized = async () => {
+    const maximized = await appWindow.isMaximized();
+    maximize.classList.toggle("is-maximized", maximized);
+    maximize.title = maximized ? "还原" : "最大化";
+    maximize.setAttribute("aria-label", maximize.title);
+  };
+  document.getElementById("window-minimize")!.addEventListener("click", () => void appWindow.minimize());
+  maximize.addEventListener("click", () => void appWindow.toggleMaximize());
+  document.getElementById("window-close")!.addEventListener("click", async () => {
+    if (tabs.some(isDirty) && !saveSession()) {
+      await message("无法保存当前会话，请先保存文档后再关闭窗口。", { title: "无法关闭窗口", kind: "error" });
+      return;
+    }
+    await appWindow.close();
+  });
+  document.getElementById("window-controls")!.hidden = false;
+  void appWindow.onResized(syncMaximized);
+  void syncMaximized();
+}
+
 function updateTitle() {
   const t = activeTab();
   const dirty = t ? isDirty(t) : false;
   const dot = dirty ? "● " : "";
-  const label = t ? (t.path ?? "未命名") : "Dotdown";
-  titleEl.textContent = t ? `Dotdown  /  ${dot}${nameOf(t)}` : "Dotdown";
-  titleEl.title = label;
   void getCurrentWindow()
     .setTitle(t ? `${dot}${nameOf(t)} — Dotdown` : "Dotdown")
     .catch(() => {});
@@ -714,12 +718,13 @@ function activate(id: number) {
     (document.getElementById(id) as HTMLButtonElement | HTMLFieldSetElement).disabled = !t || source;
   }
   renderTabs();
+  tabbarEl.querySelector<HTMLElement>(".tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   renderPreview();
   updateTitle();
   updateWordCount();
   if (!searchBar.hidden) runSearch();
   if (t) editor.focus();
-  else tabbarEl.querySelector<HTMLButtonElement>(".tab-add")?.focus();
+  else document.getElementById("empty-open")!.focus();
 }
 
 function newTab(path: string | null = null, content = ""): Tab {
@@ -1159,6 +1164,7 @@ function setOutline(open: boolean) {
 }
 
 function toggleOutline() {
+  if (appEl.classList.contains("diff-reading")) return;
   setOutline(!appEl.classList.contains("outline-open"));
 }
 
@@ -1520,10 +1526,12 @@ const aboutOverlay = document.getElementById("about-overlay") as HTMLElement;
 
 function openAbout() {
   aboutOverlay.hidden = false;
+  document.getElementById("about-close")!.focus();
 }
 
 function closeAbout() {
   aboutOverlay.hidden = true;
+  fileActionsBtn.focus();
 }
 
 // ---------- 设置弹窗（汇集主题 / 字号 / 换行 / 大纲）----------
@@ -1552,9 +1560,11 @@ function syncSettingsUI() {
 function openSettings() {
   syncSettingsUI();
   settingsOverlay.hidden = false;
+  document.getElementById("settings-close")!.focus();
 }
 function closeSettings() {
   settingsOverlay.hidden = true;
+  fileActionsBtn.focus();
 }
 
 function saveSetting(key: string, value: string) {
@@ -2041,7 +2051,7 @@ function renderRecentMenu() {
     path.textContent = it.path;
     row.append(name, path);
     row.addEventListener("click", () => {
-      closeRecent();
+      setFileMenuOpen(false);
       void loadPath(it.path);
     });
     recentMenu.appendChild(row);
@@ -2077,28 +2087,35 @@ const fileActionsBtn = document.getElementById("btn-file-actions") as HTMLButton
 const fileMenu = document.getElementById("file-menu") as HTMLElement;
 
 function setFileMenuOpen(open: boolean) {
+  if (!open) closeRecent();
   fileMenu.hidden = !open;
   fileActionsBtn.setAttribute("aria-expanded", String(open));
 }
 fileActionsBtn.addEventListener("click", () => setFileMenuOpen(fileMenu.hidden));
-fileMenu.addEventListener("click", () => setFileMenuOpen(false));
+fileMenu.addEventListener("click", (event) => {
+  const action = (event.target as Element).closest("button");
+  if (action && action !== recentBtn && !recentMenu.contains(action)) {
+    setFileMenuOpen(false);
+    if (document.activeElement === document.body) fileActionsBtn.focus();
+  }
+});
 
 // 点击菜单外、或按 Esc 关闭下拉菜单。
 document.addEventListener("click", (e) => {
   const target = e.target as Node;
-  if (!recentMenu.hidden && !recentMenu.contains(target) && !recentBtn.contains(target))
-    closeRecent();
   if (!fileMenu.hidden && !fileMenu.contains(target) && !fileActionsBtn.contains(target))
     setFileMenuOpen(false);
 });
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (!recentMenu.hidden) { closeRecent(); recentBtn.focus(); }
-  if (!fileMenu.hidden) { setFileMenuOpen(false); fileActionsBtn.focus(); }
+  else if (!fileMenu.hidden) { setFileMenuOpen(false); fileActionsBtn.focus(); }
 });
 
 // ---------- 事件绑定 ----------
 document.getElementById("btn-new")!.addEventListener("click", () => newTab());
+document.getElementById("empty-new")!.addEventListener("click", () => newTab());
+document.getElementById("empty-open")!.addEventListener("click", openFile);
 document.getElementById("btn-open")!.addEventListener("click", openFile);
 document.getElementById("btn-save")!.addEventListener("click", saveFile);
 document.getElementById("btn-saveas")!.addEventListener("click", saveFileAs);
@@ -2299,6 +2316,7 @@ const workspace = setupRepository(loadPath, () => {
 
 // ---------- 初始化 ----------
 async function init() {
+  bindWindowControls();
   applyTheme();
   applyPreviewFont(); // 恢复预览字号（编辑器字号/换行已在建 state 时生效）
   applySplit(readSplit()); // 恢复上次的分栏宽度比例

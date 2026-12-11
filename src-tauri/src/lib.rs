@@ -149,6 +149,7 @@ pub fn run() {
             terminal::resize_terminal,
             terminal::close_terminal,
             repository::repository_entries,
+            repository::repository_create_entry,
             disk_changes::changed_directories,
             repository::repository_git,
             repository::repository_history,

@@ -11,6 +11,7 @@ interface HistoryPage { commits: Commit[]; has_more: boolean }
 interface Directory { entries?: Entry[]; error?: string; reading?: boolean; pending?: boolean }
 interface Project {
   root: string;
+  targetDirectory: string;
   open: boolean;
   directories: Map<string, Directory>;
   expanded: Set<string>;
@@ -52,6 +53,10 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
   const terminal = setupProjectTerminal();
   const refresh = get("repository-refresh") as HTMLButtonElement;
   const list = get("repository-files");
+  const createDialog = get("create-entry-dialog") as HTMLDialogElement;
+  const createName = get("create-entry-name") as HTMLInputElement;
+  const createSubmit = get("create-entry-submit") as HTMLButtonElement;
+  let createTarget: { project: Project; parent: string; directory: boolean } | undefined;
   const filter = get("repository-filter") as HTMLInputElement;
   const info = get("repository-info");
   const changes = get("repository-changes");
@@ -101,6 +106,9 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     get("repository-empty").hidden = !!activeProject;
     get("repository-view-title").textContent = view === "scm" ? "源代码管理" : "资源管理器";
     refresh.disabled = !activeProject;
+    for (const id of ["repository-new-file", "repository-new-directory"]) {
+      get(id).hidden = !activeProject || view !== "explorer";
+    }
     if (view === "scm") startHistory();
   }
 
@@ -130,8 +138,9 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
         const isOpen = expanded.has(entry.path);
         const [symbol, tone] = entry.directory ? ["", "folder"] : fileMark(entry.name);
         const row = button("repository-row tree-row", "", () => {
+          project.targetDirectory = entry.directory ? entry.path : path;
+          selectProject(project);
           if (!entry.directory) {
-            selectProject(project);
             void loadPath(entry.path);
             return;
           }
@@ -146,7 +155,10 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
         row.dataset.projectRoot = project.root;
         row.style.setProperty("--depth", String(depth));
         row.title = entry.path;
-        if (entry.directory) row.setAttribute("aria-expanded", String(isOpen));
+        if (entry.directory) {
+          row.setAttribute("aria-expanded", String(isOpen));
+          row.classList.toggle("create-parent", activeProject === project && project.targetDirectory === entry.path);
+        }
         else if (activePath && pathKey(activePath) === pathKey(entry.path)) row.setAttribute("aria-current", "true");
         const arrow = element("span", "tree-arrow");
         const icon = element("span", `file-mark mark-${tone}`, symbol);
@@ -166,6 +178,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
       header.dataset.root = project.root;
       const toggle = button("repository-row project-toggle", "", () => {
         project.open = !project.open;
+        project.targetDirectory = project.root;
         selectProject(project);
         renderFiles();
         if (project.open) void readDirectory(project, project.root);
@@ -552,7 +565,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     const key = pathKey(root);
     const existing = projects.get(key);
     if (existing) return existing;
-    const project: Project = { root, open: false, directories: new Map(), expanded: new Set(), generation: 0 };
+    const project: Project = { root, targetDirectory: root, open: false, directories: new Map(), expanded: new Set(), generation: 0 };
     projects.set(key, project);
     return project;
   }
@@ -749,6 +762,62 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
       }
     } catch { /* 无法恢复时显示空工作区。 */ }
   }
+
+  function startCreating(directory: boolean) {
+    if (!activeProject) return;
+    createTarget = { project: activeProject, parent: activeProject.targetDirectory, directory };
+    get("create-entry-title").textContent = directory ? "新建文件夹" : "新建文件";
+    get("create-entry-parent").textContent = createTarget.parent;
+    get("create-entry-error").hidden = true;
+    createName.value = "";
+    createName.placeholder = directory ? "文件夹名称" : "文件名（含扩展名）";
+    createDialog.showModal();
+    createName.focus();
+  }
+  get("repository-new-file").addEventListener("click", () => startCreating(false));
+  get("repository-new-directory").addEventListener("click", () => startCreating(true));
+  get("create-entry-cancel").addEventListener("click", () => createDialog.close());
+  createDialog.addEventListener("cancel", event => {
+    if (createSubmit.disabled) event.preventDefault();
+  });
+  createDialog.addEventListener("keydown", event => event.stopPropagation());
+  get("create-entry-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!createTarget || createSubmit.disabled) return;
+    const { project, parent, directory } = createTarget;
+    const cancel = get("create-entry-cancel") as HTMLButtonElement;
+    createSubmit.disabled = cancel.disabled = createName.readOnly = true;
+    const errorText = get("create-entry-error");
+    errorText.hidden = true;
+    try {
+      const path = await invoke<string>("repository_create_entry", {
+        root: project.root, parent, name: createName.value, directory,
+      });
+      project.open = true;
+      filter.value = "";
+      project.expanded.add(parent);
+      if (directory) {
+        project.targetDirectory = path;
+        project.expanded.add(path);
+      }
+      await readDirectory(project, parent);
+      if (directory) await readDirectory(project, path);
+      renderFiles();
+      createDialog.close();
+      if (directory) {
+        list.querySelector<HTMLButtonElement>(`[data-project-root="${CSS.escape(project.root)}"][data-tree-path="${CSS.escape(path)}"]`)?.focus();
+      } else {
+        await loadPath(path);
+      }
+      void refreshGit();
+    } catch (error) {
+      errorText.textContent = String(error);
+      errorText.hidden = false;
+      createName.focus();
+    } finally {
+      createSubmit.disabled = cancel.disabled = createName.readOnly = false;
+    }
+  });
 
   for (const id of ["btn-folder", "repository-open", "repository-open-empty"]) {
     get(id).addEventListener("click", () => void openFolder());
