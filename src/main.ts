@@ -28,6 +28,7 @@ import taskLists from "markdown-it-task-lists";
 import katexPlugin from "@vscode/markdown-it-katex";
 import mathDelimiters from "./math-delimiters";
 import { fileMark, setupRepository } from "./repository";
+import { monitorDirectories } from "./disk-changes";
 import hljs from "highlight.js";
 import mermaid from "mermaid";
 import "katex/dist/katex.min.css";
@@ -243,6 +244,7 @@ interface Tab {
   path: string | null; // 磁盘路径，null = 未保存的新文档
   lastSaved: string; // 上次保存时的内容，用于判定 dirty
   state: EditorState; // 该标签的 CodeMirror 状态（含撤销历史/光标）
+  writes: number;
 }
 
 const tabs: Tab[] = [];
@@ -627,7 +629,7 @@ function updateTitle() {
 // ---------- 标签操作 ----------
 /** 仅创建并加入标签，不激活（供新建与会话恢复复用）。 */
 function createTab(path: string | null, content: string, lastSaved: string): Tab {
-  const t: Tab = { id: ++tabSeq, path, lastSaved, state: makeState(content, path) };
+  const t: Tab = { id: ++tabSeq, path, lastSaved, state: makeState(content, path), writes: 0 };
   tabs.push(t);
   return t;
 }
@@ -826,6 +828,7 @@ async function saveFileAs() {
 }
 
 async function writeTo(t: Tab, path: string) {
+  ++t.writes;
   try {
     const content = editor.state.doc.toString();
     await invoke("write_file", { path, content });
@@ -837,6 +840,8 @@ async function writeTo(t: Tab, path: string) {
     saveSession();
   } catch (e) {
     await message(String(e), { title: "保存失败", kind: "error" });
+  } finally {
+    if (--t.writes === 0) void checkExternalChanges(t);
   }
 }
 
@@ -2135,45 +2140,55 @@ window.addEventListener("beforeunload", (e) => {
   if (tabs.some(isDirty)) e.preventDefault();
 });
 
-// ---------- 外部改动检测（窗口聚焦时比对磁盘）----------
-// 运行期间别的编辑器改了已打开的文件，Dotdown 自己不会知道。窗口重新聚焦时
-// 逐个比对已打开文件的磁盘内容：干净标签静默重载；有未保存修改（冲突）则弹窗让用户选。
+// ---------- 外部改动检测 ----------
+const pendingExternal = new Set<Tab>();
 let checkingExternal = false;
 
 /** 用磁盘内容重载某标签：换入新 state 并把 lastSaved 对齐磁盘（变干净）。 */
 function reloadTabFromDisk(t: Tab, disk: string) {
+  const active = t.id === activeId;
+  const selection = (active ? editor.state : t.state).selection.main;
+  const scroll = active ? editor.scrollSnapshot() : undefined;
   t.lastSaved = disk;
-  if (t.id === activeId) {
-    editor.setState(makeState(disk, t.path));
+  const state = makeState(disk, t.path);
+  t.state = state.update({ selection: {
+    anchor: Math.min(selection.anchor, state.doc.length), head: Math.min(selection.head, state.doc.length),
+  } }).state;
+  if (active) {
+    editor.setState(t.state);
+    if (scroll) editor.dispatch({ effects: scroll });
     reconfigureEditor();
     void configureLanguage(t);
     renderPreview();
     updateWordCount();
-  } else {
-    t.state = makeState(disk, t.path);
   }
 }
 
-async function checkExternalChanges() {
+async function checkExternalChanges(tab: Tab) {
+  pendingExternal.add(tab);
   if (checkingExternal) return;
   checkingExternal = true;
   try {
-    syncActive();
     let changed = false;
-    // 拷贝一份快照：await 期间标签数组可能变动（用户关标签等）
-    for (const t of [...tabs]) {
-      if (!t.path || !tabs.includes(t)) continue;
+    for (const t of pendingExternal) {
+      pendingExternal.delete(t);
+      const { path, lastSaved } = t;
+      if (!path || t.writes || !tabs.includes(t)) continue;
+      const stillCurrent = () => tabs.includes(t) && t.path === path && t.lastSaved === lastSaved && !t.writes;
       let disk: string;
       try {
-        disk = await invoke<string>("read_file", { path: t.path });
+        disk = await invoke<string>("read_file", { path });
       } catch {
         continue; // 文件被删/暂时读不到，忽略，不打扰
       }
-      if (eol(disk) === eol(t.lastSaved)) continue; // 磁盘无外部改动
+      if (!stillCurrent() || eol(disk) === eol(lastSaved)) continue;
 
-      if (!isDirty(t)) {
+      if (eol(disk) === eol(docOf(t))) {
+        t.lastSaved = disk;
+      } else if (!isDirty(t)) {
         reloadTabFromDisk(t, disk); // 干净标签：静默重载
       } else {
+        if (!document.hasFocus()) continue; // 切回窗口后再询问
         const reload = await ask(
           `「${nameOf(t)}」在外部被修改了，磁盘内容与你未保存的修改不一致。\n\n重载会放弃你的本地修改。`,
           {
@@ -2183,6 +2198,7 @@ async function checkExternalChanges() {
             cancelLabel: "保留本地修改",
           },
         );
+        if (!stillCurrent()) continue;
         if (reload) reloadTabFromDisk(t, disk);
         else t.lastSaved = disk; // 记下已知磁盘状态，避免每次聚焦重复弹窗
       }
@@ -2233,9 +2249,16 @@ async function init() {
   void listen<string>("open-file", (e) => {
     if (e.payload) void loadPath(e.payload);
   });
-  // 窗口重新聚焦时检查已打开文件是否被外部改动（干净标签静默重载，冲突弹窗）
+  const reconcile = monitorDirectories(watch => {
+    workspace.watchDirectories(watch);
+    for (const tab of tabs) {
+      if (!tab.path) continue;
+      const parent = tab.path.slice(0, Math.max(tab.path.lastIndexOf("/"), tab.path.lastIndexOf("\\")) + 1);
+      watch(parent || ".", false, () => void checkExternalChanges(tab));
+    }
+  });
   void getCurrentWindow().onFocusChanged(({ payload: focused }) => {
-    if (focused) void checkExternalChanges();
+    if (focused) reconcile();
   });
   // 本次启动若由双击/右键“用 Dotdown 打开”带入文件，打开它
   try {

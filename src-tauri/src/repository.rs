@@ -166,6 +166,8 @@ pub struct Commit {
 #[derive(Serialize)]
 pub struct Repository {
     root: String,
+    git_dir: String,
+    common_dir: String,
     branch: String,
     changes: Vec<Change>,
     head: Option<String>,
@@ -202,9 +204,20 @@ fn parse_changes(output: &str) -> Vec<Change> {
 #[tauri::command]
 pub async fn repository_git(root: String) -> Result<Repository, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let actual = git(&root, &["rev-parse", "--show-toplevel"])?
-            .trim()
-            .to_owned();
+        let paths = git(
+            &root,
+            &[
+                "rev-parse",
+                "--path-format=absolute",
+                "--show-toplevel",
+                "--absolute-git-dir",
+                "--git-common-dir",
+            ],
+        )?;
+        let mut paths = paths.lines();
+        let actual = paths.next().ok_or("缺少工作区路径")?.to_owned();
+        let git_dir = paths.next().ok_or("缺少 Git 目录")?.to_owned();
+        let common_dir = paths.next().ok_or("缺少共享 Git 目录")?.to_owned();
         let status = git(
             &actual,
             &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
@@ -216,6 +229,8 @@ pub async fn repository_git(root: String) -> Result<Repository, String> {
             .map(|hash| hash.trim().into());
         Ok(Repository {
             root: actual,
+            git_dir,
+            common_dir,
             branch: branch.trim().into(),
             changes: parse_changes(&status),
             head,

@@ -5,6 +5,7 @@ use tauri::{Emitter, Manager};
 #[cfg(windows)]
 mod pdf;
 mod repository;
+mod disk_changes;
 mod updates;
 mod terminal;
 
@@ -128,6 +129,7 @@ pub fn run() {
         }))
         .manage(updates::PendingUpdate::default())
         .manage(terminal::Terminals::default())
+        .manage(disk_changes::Watches::default())
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 window.state::<terminal::Terminals>().close_all();
@@ -147,6 +149,7 @@ pub fn run() {
             terminal::resize_terminal,
             terminal::close_terminal,
             repository::repository_entries,
+            disk_changes::changed_directories,
             repository::repository_git,
             repository::repository_history,
             repository::repository_commit_files,

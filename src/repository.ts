@@ -1,13 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { message, open } from "@tauri-apps/plugin-dialog";
 import { setupProjectTerminal } from "./terminal";
+import { pathKey, type WatchDirectory } from "./disk-changes";
 
 interface Entry { name: string; path: string; directory: boolean }
 interface Change { status: string; path: string; previous_path: string | null }
 interface Commit { hash: string; date: string; author: string; subject: string }
-interface Repository { root: string; branch: string; changes: Change[]; head: string | null }
+interface Repository { root: string; git_dir: string; common_dir: string; branch: string; changes: Change[]; head: string | null }
 interface HistoryPage { commits: Commit[]; has_more: boolean }
-interface Directory { entries?: Entry[]; error?: string }
+interface Directory { entries?: Entry[]; error?: string; reading?: boolean; pending?: boolean }
 interface Project {
   root: string;
   open: boolean;
@@ -20,12 +21,6 @@ type View = "explorer" | "scm";
 const PROJECTS_KEY = "dotdown.projects";
 const basename = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 const get = (id: string) => document.getElementById(id)!;
-
-function pathKey(path: string) {
-  return /^(?:[a-z]:|[\\/]{2})/i.test(path)
-    ? path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()
-    : path.replace(/\/+$/, "") || "/";
-}
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text = "") {
   const node = document.createElement(tag);
@@ -80,8 +75,13 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
   let activePath = "";
   let view: View | null = null;
   let gitSequence = 0;
+  let historySequence = 0;
+  let gitRefreshing = false;
+  let gitPending = false;
   let diffSequence = 0;
   let activeChange = "";
+  let diffText: string | undefined;
+  let diffUntracked = false;
   let repoState: Repository | undefined;
   let historyOffset = 0;
   let historyLoading = false;
@@ -138,8 +138,8 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
           if (expanded.delete(entry.path)) renderFiles();
           else {
             expanded.add(entry.path);
-            if (directories.has(entry.path) && !directories.get(entry.path)?.error) renderFiles();
-            else void readDirectory(project, entry.path);
+            renderFiles();
+            void readDirectory(project, entry.path);
           }
         });
         row.dataset.treePath = entry.path;
@@ -168,9 +168,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
         project.open = !project.open;
         selectProject(project);
         renderFiles();
-        if (project.open && (!project.directories.has(project.root) || project.directories.get(project.root)?.error)) {
-          void readDirectory(project, project.root);
-        }
+        if (project.open) void readDirectory(project, project.root);
       });
       toggle.title = project.root;
       toggle.dataset.treePath = project.root;
@@ -197,17 +195,31 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
       row.dataset.treePath === focused.treePath && row.dataset.projectRoot === focused.projectRoot)?.focus({ preventScroll: true });
   }
 
-  async function readDirectory(project: Project, path: string, render = true) {
+  async function readDirectory(project: Project, path: string) {
     const { directories, generation, root } = project;
-    directories.set(path, {});
-    if (render) renderFiles();
+    const dir = directories.get(path) ?? {};
+    if (dir.reading) { dir.pending = true; return; }
+    directories.set(path, dir);
+    dir.reading = true;
+    let changed = false;
     try {
       const entries = await invoke<Entry[]>("repository_entries", { root, path });
-      if (generation === project.generation) directories.set(path, { entries });
+      changed = !dir.entries || entries.length !== dir.entries.length || entries.some((entry, i) =>
+        entry.path !== dir.entries![i].path || entry.directory !== dir.entries![i].directory);
+      dir.entries = entries;
+      dir.error = undefined;
     } catch (error) {
-      if (generation === project.generation) directories.set(path, { error: String(error) });
+      changed = dir.error !== String(error);
+      dir.error = String(error);
+      dir.entries = undefined;
     }
-    if (render && generation === project.generation) renderFiles();
+    dir.reading = false;
+    if (generation !== project.generation) return;
+    if (changed) renderFiles();
+    if (dir.pending) {
+      dir.pending = false;
+      void readDirectory(project, path);
+    }
   }
 
   function showDocument() {
@@ -295,15 +307,21 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     diffContent.replaceChildren(fragment);
   }
 
-  async function showDiff(repo: Repository, change: Change, staged: boolean) {
+  async function showDiff(repo: Repository, change: Change, staged: boolean, background = false) {
     const seq = ++diffSequence;
     const untracked = change.status === "??";
     const scope = untracked ? "未跟踪文件" : staged ? "暂存的更改" : "工作区更改";
-    activeChange = `${staged}:${change.path}`;
-    commitActions.replaceChildren();
-    commitActions.hidden = true;
-    if (repoState) renderGit(repoState);
-    openGitEditor(`${scope}  ›  ${change.path}`, `${basename(change.path)} · ${scope}`);
+    const title = `${scope}  ›  ${change.path}`;
+    const label = `${basename(change.path)} · ${scope}`;
+    if (background) setGitHeading(title, label);
+    else {
+      diffText = undefined;
+      activeChange = `${staged}:${change.path}`;
+      commitActions.replaceChildren();
+      commitActions.hidden = true;
+      if (repoState) renderGit(repoState);
+      openGitEditor(title, label);
+    }
     try {
       const text = untracked
         ? await invoke<string>("repository_read", { root: repo.root, path: change.path })
@@ -311,12 +329,16 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
             root: repo.root, path: change.path, staged,
             previousPath: staged ? change.previous_path : null,
           });
-      if (seq === diffSequence) {
+      if (seq === diffSequence && (text !== diffText || diffUntracked !== untracked)) {
         renderDiff(text, untracked);
-        diffContent.scrollTo(0, 0);
+        diffText = text;
+        diffUntracked = untracked;
       }
     } catch (error) {
-      if (seq === diffSequence) diffContent.replaceChildren(element("p", "repository-note", String(error)));
+      if (seq === diffSequence) {
+        diffText = undefined;
+        diffContent.replaceChildren(element("p", "repository-note", String(error)));
+      }
     }
   }
 
@@ -416,6 +438,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
   }
 
   function resetHistory() {
+    ++historySequence;
     historyObserver.unobserve(historyMore);
     history.replaceChildren();
     historyOffset = 0;
@@ -433,7 +456,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
   async function loadHistory() {
     const repo = repoState;
     if (!repo?.head || !historyHasMore || historyLoading || view !== "scm" || !historyGroup.open) return;
-    const seq = gitSequence;
+    const seq = historySequence;
     historyObserver.unobserve(historyMore);
     historyLoading = true;
     historyFailed = false;
@@ -442,7 +465,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     setHistoryStatus("正在读取提交…");
     try {
       const page = await invoke<HistoryPage>("repository_history", { root: repo.root, head: repo.head, offset: historyOffset });
-      if (seq !== gitSequence) return;
+      if (seq !== historySequence) return;
       const rows = document.createDocumentFragment();
       for (const commit of page.commits) {
         const item = element("li", "");
@@ -460,12 +483,12 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
       historyHasMore = page.has_more;
       setHistoryStatus(historyHasMore ? "" : historyOffset ? "已显示全部提交" : "尚无提交");
     } catch (error) {
-      if (seq !== gitSequence) return;
+      if (seq !== historySequence) return;
       historyFailed = true;
       historyMore.textContent = "重试加载提交";
       setHistoryStatus(`无法读取提交历史：${String(error)}`);
     } finally {
-      if (seq === gitSequence) {
+      if (seq === historySequence) {
         historyLoading = false;
         historyMore.hidden = !historyHasMore;
         historyMore.disabled = false;
@@ -477,29 +500,51 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
   async function refreshGit() {
     const project = activeProject;
     if (!project) return;
-    const seq = ++gitSequence;
-    repoState = undefined;
-    resetHistory();
-    info.textContent = "正在读取 Git…";
+    if (gitRefreshing) { gitPending = true; return; }
+    gitRefreshing = true;
+    const seq = gitSequence;
+    if (!info.textContent) info.textContent = "正在读取 Git…";
     try {
       const repo = await invoke<Repository>("repository_git", { root: project.root });
       if (seq !== gitSequence) return;
+      const previous = repoState;
       repoState = repo;
       info.textContent = `${repo.branch} · ${repo.changes.length} 个变更`;
       info.title = repo.root;
       gitBadge.hidden = !repo.changes.length;
       gitBadge.textContent = repo.changes.length > 99 ? "99+" : String(repo.changes.length);
-      renderGit(repo);
-      historyHasMore = !!repo.head;
-      if (historyHasMore) startHistory();
-      else setHistoryStatus("尚无提交");
+      if (previous?.root !== repo.root || JSON.stringify(previous.changes) !== JSON.stringify(repo.changes)) renderGit(repo);
+      if (previous?.head !== repo.head || previous.root !== repo.root) {
+        resetHistory();
+        historyHasMore = !!repo.head;
+        if (historyHasMore) startHistory();
+        else setHistoryStatus("尚无提交");
+      }
+      if (activeChange) {
+        const staged = activeChange.startsWith("true:");
+        const path = activeChange.slice(activeChange.indexOf(":") + 1);
+        const change = repo.changes.find(item => item.path === path);
+        if (change && (staged ? change.status !== "??" && change.status[0] !== " " : change.status[1] !== " ")) {
+          await showDiff(repo, change, staged, true);
+        } else closeDiff(false);
+      }
     } catch (error) {
       if (seq !== gitSequence) return;
       repoState = undefined;
+      resetHistory();
+      if (activeChange) closeDiff(false);
       changes.replaceChildren();
       info.textContent = String(error).includes("not a git repository") ? "当前文件夹不是 Git 仓库" : `无法读取 Git：${String(error)}`;
       info.title = "";
       gitBadge.hidden = true;
+    } finally {
+      if (seq === gitSequence) {
+        gitRefreshing = false;
+        if (gitPending) {
+          gitPending = false;
+          void refreshGit();
+        }
+      }
     }
   }
 
@@ -628,6 +673,9 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
   function selectProject(project: Project | undefined) {
     if (activeProject === project) return;
     activeProject = project;
+    ++gitSequence;
+    gitRefreshing = gitPending = false;
+    resetHistory();
     terminal.select(project?.root);
     repoState = undefined;
     closeDiff(false);
@@ -641,10 +689,6 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     setView(view);
     saveProjects();
     if (project) void refreshGit();
-    else {
-      ++gitSequence;
-      resetHistory();
-    }
   }
 
   function removeProject(project: Project) {
@@ -715,31 +759,17 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
   projectPicker.addEventListener("change", () => selectProject(projects.get(projectPicker.value)));
   historyGroup.addEventListener("toggle", startHistory);
   historyMore.addEventListener("click", () => void loadHistory());
-  async function refreshProjectTree(project: Project) {
-    const { root, directories, expanded } = project;
-    const generation = ++project.generation;
-    const visited = new Set<string>();
-    async function refreshDirectory(path: string) {
-      if (generation !== project.generation) return;
-      visited.add(path);
-      await readDirectory(project, path, false);
-      for (const entry of directories.get(path)?.entries ?? []) {
-        if (entry.directory && expanded.has(entry.path)) await refreshDirectory(entry.path);
-      }
+  function* expandedDirectories(project: Project, path = project.root): Generator<string> {
+    yield path;
+    for (const entry of project.directories.get(path)?.entries ?? []) {
+      if (entry.directory && project.expanded.has(entry.path)) yield* expandedDirectories(project, entry.path);
     }
-    await refreshDirectory(root);
-    if (generation !== project.generation) return;
-    for (const path of directories.keys()) {
-      if (!visited.has(path)) {
-        directories.delete(path);
-        expanded.delete(path);
-      }
-    }
-    renderFiles();
   }
 
   refresh.addEventListener("click", () => {
-    if (activeProject) void Promise.all([refreshProjectTree(activeProject), refreshGit()]);
+    if (!activeProject) return;
+    for (const path of expandedDirectories(activeProject)) void readDirectory(activeProject, path);
+    void refreshGit();
   });
   get("git-close").addEventListener("click", () => closeDiff());
   diffTabOpen.addEventListener("click", focusDiff);
@@ -750,6 +780,25 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
   restoreProjects();
   return {
     showDocument,
+    watchDirectories(watch: WatchDirectory) {
+      for (const project of projects.values()) {
+        if (!project.open) continue;
+        for (const path of expandedDirectories(project)) {
+          watch(path, false, () => {
+            if (projects.get(pathKey(project.root)) === project) void readDirectory(project, path);
+          });
+        }
+      }
+      const project = activeProject;
+      if (!project) return;
+      const updateGit = () => { if (project === activeProject) void refreshGit(); };
+      const root = repoState?.root ?? project.root;
+      watch(root, true, updateGit);
+      // Linked worktrees can keep the index and shared refs outside the working tree.
+      for (const dir of [repoState?.git_dir, repoState?.common_dir]) {
+        if (dir && !pathKey(dir).startsWith(pathKey(root) + "/")) watch(dir, true, updateGit);
+      }
+    },
     selectFile(path: string | null) {
       activePath = path ?? "";
       if (projects.size) renderFiles();
