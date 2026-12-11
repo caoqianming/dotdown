@@ -2114,7 +2114,6 @@ document.addEventListener("keydown", (e) => {
 
 // ---------- 事件绑定 ----------
 document.getElementById("btn-new")!.addEventListener("click", () => newTab());
-document.getElementById("empty-new")!.addEventListener("click", () => newTab());
 document.getElementById("empty-open")!.addEventListener("click", openFile);
 document.getElementById("btn-open")!.addEventListener("click", openFile);
 document.getElementById("btn-save")!.addEventListener("click", saveFile);
@@ -2222,7 +2221,7 @@ document
 
 // 拖拽到窗口：.md 文件新开标签；图片文件插入当前文档
 getCurrentWebview().onDragDropEvent(async (event) => {
-  if (event.payload.type !== "drop") return;
+  if (event.payload.type !== "drop" || workspace.isDraggingFiles()) return;
   for (const p of event.payload.paths) {
     if (/\.(md|markdown|mdown|txt)$/i.test(p)) await loadPath(p);
     else if (IMG_EXT_RE.test(p)) await insertDroppedImage(p);

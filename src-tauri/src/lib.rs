@@ -4,6 +4,8 @@ use std::time::Duration;
 use tauri::{Emitter, Manager};
 #[cfg(windows)]
 mod pdf;
+#[cfg(windows)]
+mod file_drag;
 mod repository;
 mod disk_changes;
 mod updates;
@@ -150,6 +152,8 @@ pub fn run() {
             terminal::close_terminal,
             repository::repository_entries,
             repository::repository_create_entry,
+            #[cfg(windows)]
+            file_drag::drag_files,
             disk_changes::changed_directories,
             repository::repository_git,
             repository::repository_history,

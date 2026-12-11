@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { message, open } from "@tauri-apps/plugin-dialog";
 import { setupProjectTerminal } from "./terminal";
 import { pathKey, type WatchDirectory } from "./disk-changes";
+import { setupExplorerSelection } from "./explorer-selection";
 
 interface Entry { name: string; path: string; directory: boolean }
 interface Change { status: string; path: string; previous_path: string | null }
@@ -11,7 +12,6 @@ interface HistoryPage { commits: Commit[]; has_more: boolean }
 interface Directory { entries?: Entry[]; error?: string; reading?: boolean; pending?: boolean }
 interface Project {
   root: string;
-  targetDirectory: string;
   open: boolean;
   directories: Map<string, Directory>;
   expanded: Set<string>;
@@ -53,6 +53,9 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
   const terminal = setupProjectTerminal();
   const refresh = get("repository-refresh") as HTMLButtonElement;
   const list = get("repository-files");
+  const selection = setupExplorerSelection(list);
+  const menu = get("repository-menu");
+  let menuTarget: { project: Project; parent: string } | undefined;
   const createDialog = get("create-entry-dialog") as HTMLDialogElement;
   const createName = get("create-entry-name") as HTMLInputElement;
   const createSubmit = get("create-entry-submit") as HTMLButtonElement;
@@ -106,9 +109,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     get("repository-empty").hidden = !!activeProject;
     get("repository-view-title").textContent = view === "scm" ? "源代码管理" : "资源管理器";
     refresh.disabled = !activeProject;
-    for (const id of ["repository-new-file", "repository-new-directory"]) {
-      get(id).hidden = !activeProject || view !== "explorer";
-    }
+    menu.hidePopover();
     if (view === "scm") startHistory();
   }
 
@@ -126,19 +127,25 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
       const entries = dir?.entries;
       if (!entries || !entries.length) {
         const note = element("p", "repository-note", dir?.error ?? (entries ? "空文件夹" : "正在读取…"));
+        note.dataset.projectRoot = project.root;
+        note.dataset.createParent = path;
         note.style.paddingInlineStart = `${12 + depth * 14}px`;
         rows.append(note);
         return;
       }
       const visibleEntries = showAll ? entries : entries.filter((entry) => matching(project, entry));
       if (!visibleEntries.length && depth === 1) {
-        rows.append(element("p", "repository-note", "此项目的已展开目录中没有匹配项"));
+        const note = element("p", "repository-note", "此项目的已展开目录中没有匹配项");
+        note.dataset.projectRoot = project.root;
+        note.dataset.createParent = path;
+        rows.append(note);
       }
       for (const entry of visibleEntries) {
         const isOpen = expanded.has(entry.path);
         const [symbol, tone] = entry.directory ? ["", "folder"] : fileMark(entry.name);
-        const row = button("repository-row tree-row", "", () => {
-          project.targetDirectory = entry.directory ? entry.path : path;
+        const row = element("button", "repository-row tree-row");
+        row.type = "button";
+        const activateEntry = () => {
           selectProject(project);
           if (!entry.directory) {
             void loadPath(entry.path);
@@ -150,14 +157,21 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
             renderFiles();
             void readDirectory(project, entry.path);
           }
+        };
+        row.addEventListener("click", event => {
+          // Keyboard activation opens the item. The disclosure arrow toggles on a single click.
+          if (event.detail === 0 || (entry.directory && (event.target as Element).closest(".tree-arrow"))) activateEntry();
+        });
+        row.addEventListener("dblclick", event => {
+          if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !(event.target as Element).closest(".tree-arrow")) activateEntry();
         });
         row.dataset.treePath = entry.path;
         row.dataset.projectRoot = project.root;
+        row.dataset.createParent = entry.directory ? entry.path : path;
         row.style.setProperty("--depth", String(depth));
         row.title = entry.path;
         if (entry.directory) {
           row.setAttribute("aria-expanded", String(isOpen));
-          row.classList.toggle("create-parent", activeProject === project && project.targetDirectory === entry.path);
         }
         else if (activePath && pathKey(activePath) === pathKey(entry.path)) row.setAttribute("aria-current", "true");
         const arrow = element("span", "tree-arrow");
@@ -178,7 +192,6 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
       header.dataset.root = project.root;
       const toggle = button("repository-row project-toggle", "", () => {
         project.open = !project.open;
-        project.targetDirectory = project.root;
         selectProject(project);
         renderFiles();
         if (project.open) void readDirectory(project, project.root);
@@ -186,6 +199,9 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
       toggle.title = project.root;
       toggle.dataset.treePath = project.root;
       toggle.dataset.projectRoot = project.root;
+      toggle.dataset.createParent = project.root;
+      header.dataset.projectRoot = project.root;
+      header.dataset.createParent = project.root;
       toggle.setAttribute("aria-expanded", String(project.open));
       if (activeProject === project) toggle.setAttribute("aria-current", "true");
       const arrow = element("span", "tree-arrow");
@@ -204,6 +220,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
       if (project.open) add(project, project.root, 1, !query || name.toLocaleLowerCase().includes(query));
     }
     list.replaceChildren(rows);
+    selection.refresh();
     if (focused?.treePath) Array.from(list.querySelectorAll<HTMLButtonElement>("[data-tree-path]")).find((row) =>
       row.dataset.treePath === focused.treePath && row.dataset.projectRoot === focused.projectRoot)?.focus({ preventScroll: true });
   }
@@ -565,7 +582,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     const key = pathKey(root);
     const existing = projects.get(key);
     if (existing) return existing;
-    const project: Project = { root, targetDirectory: root, open: false, directories: new Map(), expanded: new Set(), generation: 0 };
+    const project: Project = { root, open: false, directories: new Map(), expanded: new Set(), generation: 0 };
     projects.set(key, project);
     return project;
   }
@@ -715,7 +732,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
       saveProjects();
     }
     const next = list.querySelector<HTMLButtonElement>('.project-toggle[aria-current="true"]');
-    (next ?? get("repository-open")).focus({ preventScroll: true });
+    (next ?? get("repository-open-empty")).focus({ preventScroll: true });
   }
 
   function expandProject(project: Project) {
@@ -763,9 +780,43 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     } catch { /* 无法恢复时显示空工作区。 */ }
   }
 
+  function showExplorerMenu(target: HTMLElement, x: number, y: number) {
+    const place = target.closest<HTMLElement>("[data-create-parent]")?.dataset;
+    const project = place?.projectRoot ? projects.get(pathKey(place.projectRoot)) : activeProject;
+    menuTarget = project ? { project, parent: place?.createParent ?? project.root } : undefined;
+    const row = target.closest<HTMLButtonElement>("button[data-tree-path]");
+    if (row) {
+      selection.selectContext(row);
+      row.focus({ preventScroll: true });
+    }
+    get("repository-new-file").hidden = get("repository-new-directory").hidden = !menuTarget;
+    menu.showPopover();
+    const bounds = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(0, Math.min(x, innerWidth - bounds.width - 4))}px`;
+    menu.style.top = `${Math.max(0, Math.min(y, innerHeight - bounds.height - 4))}px`;
+    menu.querySelector<HTMLButtonElement>("button:not([hidden])")!.focus();
+  }
+  panel.addEventListener("contextmenu", event => {
+    if (view !== "explorer" || (event.target as HTMLElement).closest("input")) return;
+    event.preventDefault();
+    const target = event.target as HTMLElement;
+    const bounds = target.getBoundingClientRect();
+    showExplorerMenu(target, event.clientX || bounds.left, event.clientY || bounds.bottom);
+  });
+  menu.addEventListener("keydown", event => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const buttons = Array.from(menu.querySelectorAll<HTMLButtonElement>("button:not([hidden])"));
+    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    buttons[(index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length].focus();
+  });
+  window.addEventListener("blur", () => menu.hidePopover());
+
   function startCreating(directory: boolean) {
-    if (!activeProject) return;
-    createTarget = { project: activeProject, parent: activeProject.targetDirectory, directory };
+    if (!menuTarget) return;
+    menu.hidePopover();
+    createTarget = { ...menuTarget, directory };
+    selectProject(createTarget.project);
     get("create-entry-title").textContent = directory ? "新建文件夹" : "新建文件";
     get("create-entry-parent").textContent = createTarget.parent;
     get("create-entry-error").hidden = true;
@@ -797,7 +848,6 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
       filter.value = "";
       project.expanded.add(parent);
       if (directory) {
-        project.targetDirectory = path;
         project.expanded.add(path);
       }
       await readDirectory(project, parent);
@@ -805,7 +855,8 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
       renderFiles();
       createDialog.close();
       if (directory) {
-        list.querySelector<HTMLButtonElement>(`[data-project-root="${CSS.escape(project.root)}"][data-tree-path="${CSS.escape(path)}"]`)?.focus();
+        const row = list.querySelector<HTMLButtonElement>(`[data-project-root="${CSS.escape(project.root)}"][data-tree-path="${CSS.escape(path)}"]`);
+        if (row) { selection.select(row); row.focus(); }
       } else {
         await loadPath(path);
       }
@@ -820,7 +871,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
   });
 
   for (const id of ["btn-folder", "repository-open", "repository-open-empty"]) {
-    get(id).addEventListener("click", () => void openFolder());
+    get(id).addEventListener("click", () => { menu.hidePopover(); void openFolder(); });
   }
   for (const name of ["explorer", "scm"] as const) {
     rail[name].addEventListener("click", () => setView(view === name ? null : name));
@@ -849,6 +900,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
   restoreProjects();
   return {
     showDocument,
+    isDraggingFiles: selection.isDraggingFiles,
     watchDirectories(watch: WatchDirectory) {
       for (const project of projects.values()) {
         if (!project.open) continue;

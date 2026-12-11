@@ -1221,8 +1221,9 @@ body.is-resizing {
   padding: 0 8px 0 14px;
 }
 .repository-heading strong { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-.repository-heading svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; vertical-align: middle; }
-.tree-row.create-parent { box-shadow: inset 2px 0 var(--accent); }
+#repository-menu { inset: auto; margin: 0; }
+#repository-menu button[hidden] { display: none; }
+#repository-files { flex: 1; user-select: none; }
 .repository button {
   border: 0;
   background: transparent;
@@ -1303,7 +1304,7 @@ body.is-resizing {
   height: 32px;
   font-weight: 600;
 }
-.repository-project-heading:has([aria-current="true"]) { background: var(--workbench-focus); }
+.project-toggle[aria-current="true"] .row-name { color: var(--workbench-blue); }
 .repository .project-grip {
   flex: none;
   width: 24px;
@@ -1354,7 +1355,8 @@ body.is-resizing {
   font-size: 12px;
   overflow: hidden;
 }
-.repository-row[aria-current="true"] { background: var(--workbench-focus); }
+.scm-row[aria-current="true"], #repository-files button[aria-pressed="true"] { background: var(--workbench-focus); }
+.tree-row[aria-current="true"] .row-name { font-weight: 600; }
 .tree-row { padding-inline-start: calc(6px + var(--depth, 0) * 14px); }
 .tree-arrow { display: grid; place-items: center; flex: 0 0 14px; height: 16px; color: var(--muted); }
 [aria-expanded] > .tree-arrow::before {

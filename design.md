@@ -80,7 +80,7 @@ interface Tab {
 **dirty 判定**：比较前先用 `eol()` 把两边换行符规范化为 LF（CodeMirror 会把文档规范化为
 LF，否则打开 CRLF 文件会被误判为已编辑），即 `eol(docOf(tab)) !== eol(tab.lastSaved)`。
 激活标签的实时内容取自 `editor.state`（`tab.state` 可能滞后），非激活标签取 `tab.state`。
-首次启动和关闭最后一个标签后显示空工作区。用户可以新建文档，也可以直接打开文件。
+首次启动和关闭最后一个标签后，空工作区中央提供「打开文件」。顶栏和快捷键可新建 Markdown 文档，文件树右键菜单可新建任意类型的本地文件及文件夹。
 
 **打开去重**：打开已在某标签中的文件时，直接切换到该标签，不重复打开。
 
@@ -420,6 +420,7 @@ KaTeX 在 `md.render` 阶段**同步**渲染为 HTML（spans + MathML），无�
 
 ### 4.25 项目终端
 
+- `src/explorer-selection.ts` 按可见文件树顺序维护多选。拖出时合并重复路径和已选目录下的后代，`src-tauri/src/file_drag.rs` 在窗口线程上发起 Windows Shell 复制拖放。接收程序通过 `CF_HDROP` 获取本地路径，由接收端执行上传。
 - `src/terminal.ts` 在编辑器下方用 xterm.js 显示终端。各项目独立维护按编号排序的会话列表和当前选中项，新建会话使用最小的空闲正整数。收起后保留标题栏，展开时恢复选中的会话。移除项目会结束其会话。
 - `src-tauri/src/terminal.rs` 用 portable-pty 启动交互式 shell。Windows 使用 PowerShell，工作目录取自所选项目。每个会话独立接收输入和尺寸变更，通过 Tauri Channel 回传输出。应用关闭时结束其终端会话。
 
