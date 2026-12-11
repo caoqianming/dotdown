@@ -1480,7 +1480,7 @@ body.is-resizing {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.source-reading .pane-preview, .source-reading .divider, .source-reading .outline { display: none; }
+.source-reading .view-modes, .source-reading .pane-preview, .source-reading .divider, .source-reading .outline { display: none; }
 #app.source-reading .pane-editor { display: flex; flex: 1; flex-direction: column; min-height: 0; border: 0; }
 .source-reading #editor { flex: 1; min-height: 0; }
 .source-reading .cm-editor, .source-reading .cm-gutters { background: var(--bg); }

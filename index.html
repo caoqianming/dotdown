@@ -44,9 +44,9 @@
             </button>
             <div id="file-menu" class="recent-menu menu-compact" hidden>
               <button id="btn-folder" class="menu-item">添加项目文件夹</button>
-              <fieldset id="document-file-actions" aria-label="当前文档操作" disabled>
-                <button id="btn-saveas" class="menu-item">另存为<span class="menu-key">Ctrl+Shift+S</span></button>
-                <hr />
+              <button id="btn-saveas" class="menu-item" disabled>另存为<span class="menu-key">Ctrl+Shift+S</span></button>
+              <hr />
+              <fieldset id="document-file-actions" aria-label="文档导出" disabled>
                 <button id="btn-pdf" class="menu-item">导出 PDF<span class="menu-key">Ctrl+P</span></button>
                 <button id="btn-docx" class="menu-item">导出 Word（.docx）</button>
                 <button id="btn-html" class="menu-item">导出 HTML</button>
@@ -210,7 +210,7 @@
 
         <h3>功能</h3>
         <ul class="about-list">
-          <li><b>代码库阅读</b>：打开文件夹浏览源码，查看 Git 分支、变更、暂存区 / 工作区差异和最近提交；源码以只读方式打开</li>
+          <li><b>项目文件</b>：在资源管理器中点击源码或配置文件即可编辑，按 Ctrl+S 保存。Git 面板可查看分支、变更、差异和最近提交。</li>
           <li><b>分栏编辑</b>：左侧源码（CodeMirror）+ 右侧实时预览（markdown-it）</li>
           <li><b>多标签页</b>：并行打开多个文档，按路径去重，未保存以 ● 标记</li>
           <li><b>会话恢复</b>：重启自动还原上次打开的标签</li>

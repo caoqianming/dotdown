@@ -7,7 +7,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 
 import { EditorView, keymap } from "@codemirror/view";
-import { EditorState, Compartment } from "@codemirror/state";
+import { EditorState, Compartment, Prec } from "@codemirror/state";
 import { basicSetup } from "codemirror";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
@@ -28,7 +28,7 @@ import taskLists from "markdown-it-task-lists";
 import katexPlugin from "@vscode/markdown-it-katex";
 import mathDelimiters from "./math-delimiters";
 import { fileMark, setupRepository } from "./repository";
-import { monitorDirectories } from "./disk-changes";
+import { monitorDirectories, pathKey } from "./disk-changes";
 import { sourceMinimap, watchMinimap } from "./source-minimap";
 import hljs from "highlight.js";
 import mermaid from "mermaid";
@@ -245,7 +245,7 @@ interface Tab {
   path: string | null; // 磁盘路径，null = 未保存的新文档
   lastSaved: string; // 上次保存时的内容，用于判定 dirty
   state: EditorState; // 该标签的 CodeMirror 状态（含撤销历史/光标）
-  writes: number;
+  saving?: Promise<void>;
 }
 
 const tabs: Tab[] = [];
@@ -408,45 +408,55 @@ const onChange = EditorView.updateListener.of((u) => {
 });
 
 const languageCompartment = new Compartment();
+const minimapCompartment = new Compartment();
 
 function isSource(path: string | null | undefined): boolean {
   return !!path && !/\.(md|markdown|mdown|txt)$/i.test(path);
 }
 
 async function configureLanguage(t: Tab) {
-  if (!isSource(t.path)) return;
-  const filename = baseNameOf(t.path!);
+  const path = t.path;
+  if (!path || !isSource(path)) return;
+  const filename = baseNameOf(path);
   const extension = filename.split(".").pop()!.toLowerCase();
   const language = languages.find((l) => l.filename?.test(filename) || l.extensions.includes(extension));
   if (!language) return;
   try {
     const support = await language.load();
-    if (activeId === t.id && isSource(t.path)) {
+    if (activeId === t.id && t.path === path) {
       editor.dispatch({ effects: languageCompartment.reconfigure(support) });
     }
-  } catch { /* 未提供语法包时仍可阅读纯文本 */ }
+  } catch { /* 未提供语法包时仍可编辑纯文本 */ }
+}
+
+function fileExtensions(path: string | null) {
+  const source = path && isSource(path);
+  return {
+    minimap: source ? sourceMinimap(path) : [],
+    language: source ? [] : markdown({ base: markdownLanguage, codeLanguages: languages }),
+  };
 }
 
 function makeState(doc: string, path: string | null = null): EditorState {
+  const { minimap, language } = fileExtensions(path);
   return EditorState.create({
     doc,
     extensions: [
       basicSetup,
-      path && isSource(path) ? sourceMinimap(path) : [],
-      languageCompartment.of(isSource(path) ? [] : markdown({ base: markdownLanguage, codeLanguages: languages })),
-      EditorState.readOnly.of(isSource(path)),
+      minimapCompartment.of(minimap),
+      languageCompartment.of(language),
       themeCompartment.of(editorThemeExt()),
       fontCompartment.of(editorFontExt()),
       wrapCompartment.of(editorWrapExt()),
       // 搜索高亮（用自定义搜索条驱动，不开 CM 自带面板）
       search(),
       onChange,
-      keymap.of([
+      Prec.high(keymap.of([
         { key: "Mod-f", run: () => (openSearch(), true) },
         { key: "Mod-h", run: () => (openSearch(true), true) },
         { key: "Mod-s", run: () => (saveFile(), true) },
         { key: "Mod-Shift-s", run: () => (saveFileAs(), true) },
-      ]),
+      ])),
     ],
   });
 }
@@ -631,7 +641,7 @@ function updateTitle() {
 // ---------- 标签操作 ----------
 /** 仅创建并加入标签，不激活（供新建与会话恢复复用）。 */
 function createTab(path: string | null, content: string, lastSaved: string): Tab {
-  const t: Tab = { id: ++tabSeq, path, lastSaved, state: makeState(content, path), writes: 0 };
+  const t: Tab = { id: ++tabSeq, path, lastSaved, state: makeState(content, path) };
   tabs.push(t);
   return t;
 }
@@ -656,10 +666,13 @@ function activate(id: number) {
   appEl.classList.toggle("source-reading", source);
   const breadcrumb = document.getElementById("source-breadcrumb")!;
   breadcrumb.hidden = !source;
-  breadcrumb.textContent = source ? `${t!.path!.split(/[\\/]/).filter(Boolean).slice(-4).join("  ›  ")}  ·  只读` : "";
+  breadcrumb.textContent = source ? t!.path!.split(/[\\/]/).filter(Boolean).slice(-4).join("  ›  ") : "";
   breadcrumb.title = t?.path ?? "";
   workspace.selectFile(t?.path ?? null);
-  for (const id of ["btn-save", "document-file-actions", "mode-editor", "mode-split", "mode-preview", "btn-outline"]) {
+  for (const id of ["btn-save", "btn-saveas"]) {
+    (document.getElementById(id) as HTMLButtonElement).disabled = !t;
+  }
+  for (const id of ["document-file-actions", "mode-editor", "mode-split", "mode-preview", "btn-outline"]) {
     (document.getElementById(id) as HTMLButtonElement | HTMLFieldSetElement).disabled = !t || source;
   }
   renderTabs();
@@ -796,7 +809,7 @@ async function openFile() {
 
 async function loadPath(path: string) {
   // 已打开则切换到对应标签，不重复打开
-  const existing = tabs.find((t) => t.path === path);
+  const existing = tabs.find((t) => t.path && pathKey(t.path) === pathKey(path));
   if (existing) {
     switchTo(existing.id);
     pushRecent(path);
@@ -814,36 +827,64 @@ async function loadPath(path: string) {
 
 async function saveFile() {
   const t = activeTab();
-  if (!t || isSource(t.path)) return;
+  if (!t || appEl.classList.contains("diff-reading")) return;
   if (!t.path) return saveFileAs();
-  await writeTo(t, t.path);
+  await writeTo(t);
 }
 
 async function saveFileAs() {
   const t = activeTab();
-  if (!t || isSource(t.path)) return;
+  if (!t || appEl.classList.contains("diff-reading")) return;
   const path = await save({
     defaultPath: t.path ?? "未命名.md",
-    filters: [{ name: "Markdown", extensions: ["md", "markdown"] }],
+    filters: isSource(t.path) ? [{ name: "所有文件", extensions: ["*"] }]
+      : [{ name: "Markdown", extensions: ["md", "markdown"] }, { name: "所有文件", extensions: ["*"] }],
   });
-  if (path) await writeTo(t, path);
+  if (!path || !tabs.includes(t)) return;
+  if (tabs.some(other => other !== t && other.path && pathKey(other.path) === pathKey(path))) {
+    await message("目标文件已在另一个标签中打开，请选择其他路径。", { title: "另存为", kind: "warning" });
+    return;
+  }
+  await writeTo(t, path);
 }
 
-async function writeTo(t: Tab, path: string) {
-  ++t.writes;
+async function writeTo(t: Tab, destination?: string) {
+  while (t.saving) await t.saving;
+  const path = destination ?? t.path;
+  if (!path || !tabs.includes(t)) return;
+  t.saving = writeTab(t, path);
   try {
-    const content = editor.state.doc.toString();
+    await t.saving;
+  } finally {
+    t.saving = undefined;
+    void checkExternalChanges(t);
+  }
+}
+
+async function writeTab(t: Tab, path: string) {
+  const doc = docOf(t);
+  // CodeMirror 使用 LF。保存项目文件时沿用磁盘上的换行风格。
+  const newline = t.lastSaved.match(/\r\n|\r|\n/)?.[0] ?? "\n";
+  const content = doc === eol(t.lastSaved) ? t.lastSaved : doc.replace(/\n/g, newline);
+  try {
     await invoke("write_file", { path, content });
+    const renamed = path !== t.path;
     t.path = path;
     t.lastSaved = content;
+    if (renamed) {
+      if (activeId === t.id) syncActive();
+      const { minimap, language } = fileExtensions(path);
+      t.state = t.state.update({ effects: [
+        minimapCompartment.reconfigure(minimap), languageCompartment.reconfigure(language),
+      ] }).state;
+      if (activeId === t.id) activate(t.id);
+    }
     pushRecent(path);
     renderTabs();
     updateTitle();
     saveSession();
   } catch (e) {
     await message(String(e), { title: "保存失败", kind: "error" });
-  } finally {
-    if (--t.writes === 0) void checkExternalChanges(t);
   }
 }
 
@@ -1109,7 +1150,6 @@ function searchQuery(): SearchQuery {
 
 /** 展开/收起替换行；替换仅对编辑器有效，预览模式下隐藏整块。 */
 function setReplaceOpen(open: boolean) {
-  if (isSource(activeTab()?.path)) open = false;
   replaceRow.hidden = !open;
   replaceToggle.textContent = open ? "▾" : "▸";
   replaceToggle.classList.toggle("open", open);
@@ -1117,16 +1157,16 @@ function setReplaceOpen(open: boolean) {
 
 /** 预览模式无法替换：隐藏替换切换与替换行。 */
 function updateReplaceAvailability() {
-  const preview = searchTarget() === "preview" || isSource(activeTab()?.path);
+  const preview = searchTarget() === "preview";
   replaceToggle.hidden = preview;
-  if (preview) replaceRow.hidden = true;
+  if (preview) setReplaceOpen(false);
 }
 
 function openSearch(withReplace = false) {
   if (!activeTab() || appEl.classList.contains("diff-reading")) return;
   searchBar.hidden = false;
   updateReplaceAvailability();
-  if (withReplace && searchTarget() === "editor" && !isSource(activeTab()?.path)) setReplaceOpen(true);
+  if (withReplace && searchTarget() === "editor") setReplaceOpen(true);
   searchInput.focus();
   searchInput.select();
   runSearch();
@@ -1157,7 +1197,6 @@ function runSearch() {
 
 /** 替换当前匹配（仅编辑器）。 */
 function replaceOne() {
-  if (isSource(activeTab()?.path)) return;
   if (searchTarget() !== "editor" || !searchInput.value) return;
   editor.dispatch({ effects: setSearchQuery.of(searchQuery()) });
   replaceNext(editor);
@@ -1166,7 +1205,6 @@ function replaceOne() {
 
 /** 替换全部匹配（仅编辑器）。 */
 function replaceAllMatches() {
-  if (isSource(activeTab()?.path)) return;
   if (searchTarget() !== "editor" || !searchInput.value) return;
   editor.dispatch({ effects: setSearchQuery.of(searchQuery()) });
   replaceAll(editor);
@@ -2175,8 +2213,8 @@ async function checkExternalChanges(tab: Tab) {
     for (const t of pendingExternal) {
       pendingExternal.delete(t);
       const { path, lastSaved } = t;
-      if (!path || t.writes || !tabs.includes(t)) continue;
-      const stillCurrent = () => tabs.includes(t) && t.path === path && t.lastSaved === lastSaved && !t.writes;
+      if (!path || t.saving || !tabs.includes(t)) continue;
+      const stillCurrent = () => tabs.includes(t) && t.path === path && t.lastSaved === lastSaved && !t.saving;
       let disk: string;
       try {
         disk = await invoke<string>("read_file", { path });
