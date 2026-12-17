@@ -5,6 +5,8 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+pub mod remotes;
+
 const MAX_TEXT: u64 = 2 * 1024 * 1024;
 
 #[derive(Serialize)]
@@ -116,8 +118,13 @@ fn git(root: &str, args: &[&str]) -> Result<String, String> {
 }
 
 fn git_bytes(root: &str, args: &[&str]) -> Result<Vec<u8>, String> {
+    run_git(git_command(root).args(args), Duration::from_secs(10))
+}
+
+fn git_command(root: &str) -> Command {
     let mut command = Command::new("git");
     command
+        .env("GIT_NO_LAZY_FETCH", "1")
         .args([
             "--no-optional-locks",
             "-c",
@@ -129,7 +136,6 @@ fn git_bytes(root: &str, args: &[&str]) -> Result<Vec<u8>, String> {
             "-C",
             root,
         ])
-        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -138,6 +144,10 @@ fn git_bytes(root: &str, args: &[&str]) -> Result<Vec<u8>, String> {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000);
     }
+    command
+}
+
+fn run_git(command: &mut Command, timeout: Duration) -> Result<Vec<u8>, String> {
     let mut child = command
         .spawn()
         .map_err(|e| format!("无法运行 Git，请先安装 Git 并加入 PATH：{e}"))?;
@@ -162,7 +172,7 @@ fn git_bytes(root: &str, args: &[&str]) -> Result<Vec<u8>, String> {
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
             break status;
         }
-        if start.elapsed() > Duration::from_secs(10) {
+        if start.elapsed() > timeout {
             let _ = child.kill();
             let _ = child.wait();
             return Err("Git 查询超时，请缩小仓库或稍后重试".into());

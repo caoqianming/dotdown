@@ -83,7 +83,7 @@
         <aside id="repository" class="repository" aria-labelledby="repository-view-title" hidden>
           <div class="repository-heading">
             <strong id="repository-view-title">资源管理器</strong>
-            <button id="repository-refresh" title="刷新当前项目的文件和 Git" aria-label="刷新当前项目的文件和 Git" disabled>↻</button>
+            <button id="repository-refresh" title="刷新当前项目的文件和本地 Git 状态" aria-label="刷新当前项目的文件和本地 Git 状态" disabled>↻</button>
           </div>
           <div id="repository-empty" class="repository-empty">
             <p>添加本地文件夹，浏览代码和 Git 变更。</p>
@@ -97,7 +97,18 @@
             <label class="repository-project-picker" for="repository-project">项目
               <select id="repository-project"></select>
             </label>
-            <p id="repository-info" class="repository-note" role="status"></p>
+            <div class="repository-branch repository-note" role="status">
+              <span id="repository-info"></span>
+              <span id="repository-sync"></span>
+            </div>
+            <div id="repository-remotes" hidden>
+              <details open>
+                <summary class="repository-section">远程仓库</summary>
+                <div id="remote-list"></div>
+                <p id="remote-check" class="repository-note" role="status"></p>
+              </details>
+              <button id="remote-fetch" title="获取各远程仓库的当前分支更新（Fetch）" aria-label="获取远程更新" disabled>↻</button>
+            </div>
             <div id="repository-changes"></div>
             <details id="repository-history-group" open>
               <summary class="repository-section">提交历史</summary>
@@ -187,6 +198,11 @@
       <button id="repository-new-file" role="menuitem">新建文件…</button>
       <button id="repository-new-directory" role="menuitem">新建文件夹…</button>
       <button id="repository-open" role="menuitem">添加已有项目文件夹…</button>
+    </div>
+    <div id="remote-menu" class="tab-menu" popover="auto" role="menu" aria-label="远程仓库操作">
+      <button id="remote-copy" role="menuitem">复制远程地址</button>
+      <button id="remote-copy-push" role="menuitem" hidden>复制推送地址</button>
+      <button id="remote-open" role="menuitem">在浏览器中打开</button>
     </div>
 
     <dialog id="create-entry-dialog" aria-labelledby="create-entry-title">

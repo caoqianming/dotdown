@@ -1221,8 +1221,8 @@ body.is-resizing {
   padding: 0 8px 0 14px;
 }
 .repository-heading strong { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-#repository-menu { inset: auto; margin: 0; }
-#repository-menu button[hidden] { display: none; }
+.tab-menu[popover] { inset: auto; margin: 0; }
+.tab-menu button[hidden] { display: none; }
 #repository-files { flex: 1; user-select: none; }
 .repository button {
   border: 0;
@@ -1230,7 +1230,7 @@ body.is-resizing {
   color: var(--text);
   cursor: pointer;
 }
-.repository-heading button {
+.repository-heading button, #remote-fetch {
   width: 25px;
   height: 25px;
   padding: 0;
@@ -1344,6 +1344,24 @@ body.is-resizing {
   font-size: 15px;
 }
 .repository-note { margin: 0; padding: 8px 13px; color: var(--muted); overflow-wrap: anywhere; }
+.repository-branch { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+#repository-sync { flex: none; color: var(--text); font-variant-numeric: tabular-nums; }
+#repository-remotes { position: relative; }
+#remote-fetch { position: absolute; top: 2px; right: 8px; }
+#remote-fetch[aria-busy="true"] { animation: remote-spin 1.2s linear infinite; }
+@keyframes remote-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  #remote-fetch[aria-busy="true"] { animation: none; }
+}
+#remote-list { padding-top: 3px; }
+.remote-row { padding-inline: 14px 12px; }
+.remote-row::before { content: "☁"; color: var(--muted); font: 15px "Segoe UI Symbol", sans-serif; }
+.remote-status { flex: none; margin-inline-start: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.remote-status.synced { color: var(--workbench-green); }
+.remote-status.pending { color: var(--workbench-blue); }
+.remote-status.diverged { color: var(--workbench-amber); }
+.remote-status.failed { color: var(--workbench-red); }
+#remote-check { padding-block: 4px 7px; font-size: 11px; }
 .repository-row {
   display: flex;
   align-items: center;

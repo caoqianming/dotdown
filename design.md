@@ -412,6 +412,8 @@ KaTeX 在 `md.render` 阶段**同步**渲染为 HTML（spans + MathML），无�
 - `src-tauri/src/repository.rs` 提供目录、Git 状态和差异命令；目录路径 canonicalize 后校验边界，跳过符号链接和 `.git`。
 - Markdown / TXT 支持编辑和预览。其他文本在 CodeMirror 中直接编辑，按文件名或扩展名加载语言包，支持保存、另存为和查找替换。另存为后按目标路径更新语言和缩略图。导出及图片插入仅用于 Markdown / TXT。
 - Git 通过系统 `git` 查询分支和 porcelain v1 NUL 分隔状态。提交历史固定刷新时的 HEAD，按 30 条分页，滚动到列表末尾时加载下一页。
+- `src-tauri/src/repository/remotes.rs` 读取远程地址和当前分支的上游配置。上游使用配置的跟踪引用，其他远程仓库使用同名分支。通过 `rev-list --left-right --count` 分别计算本地和远程独有的提交数。缺少引用时显示暂无记录，地址去除认证信息和查询串后再交给前端。
+- `src/remote-panel.ts` 只在源代码管理中查询远程状态。普通刷新读取本地记录，点击「远程仓库」旁的刷新按钮才逐个 Fetch 对应分支。每个远程限时 30 秒，只更新远程跟踪引用，跳过标签、子模块和 `FETCH_HEAD`。当前会话按仓库记录上次检查时间和各远程的失败状态，切换项目时忽略旧响应。
 - 源代码管理分别显示工作区和暂存区变更，点击变更在主编辑区查看带行号的差异或未跟踪文件原文。历史提交的变更相对于第一父提交展示，文件内容读取自提交对象。删除的文件可查看删除前的内容。
 - 子进程不经 shell，使用 literal pathspec，禁用外部 diff、textconv、fsmonitor 和可选索引写入；查询超时 10 秒、输出上限 2 MiB。
 - 文本文件限制为 UTF-8、2 MiB，拒绝含 NUL 的二进制内容；文件名和差异使用 `textContent` 展示，异步结果通过序号丢弃过期响应。

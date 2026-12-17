@@ -3,6 +3,7 @@ import { message, open } from "@tauri-apps/plugin-dialog";
 import { setupProjectTerminal } from "./terminal";
 import { pathKey, type WatchDirectory } from "./disk-changes";
 import { setupExplorerSelection } from "./explorer-selection";
+import { setupRemotePanel } from "./remote-panel";
 
 interface Entry { name: string; path: string; directory: boolean }
 interface Change { status: string; path: string; previous_path: string | null }
@@ -55,6 +56,8 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
   const list = get("repository-files");
   const selection = setupExplorerSelection(list);
   const menu = get("repository-menu");
+  const remoteMenu = get("remote-menu");
+  const remotes = setupRemotePanel(remoteMenu, showMenu);
   let menuTarget: { project: Project; parent: string } | undefined;
   const createDialog = get("create-entry-dialog") as HTMLDialogElement;
   const createName = get("create-entry-name") as HTMLInputElement;
@@ -110,7 +113,11 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     get("repository-view-title").textContent = view === "scm" ? "源代码管理" : "资源管理器";
     refresh.disabled = !activeProject;
     menu.hidePopover();
-    if (view === "scm") startHistory();
+    remoteMenu.hidePopover();
+    if (view === "scm") {
+      startHistory();
+      if (repoState) remotes.update(repoState);
+    }
   }
 
   function renderFiles() {
@@ -541,6 +548,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
       repoState = repo;
       info.textContent = `${repo.branch} · ${repo.changes.length} 个变更`;
       info.title = repo.root;
+      if (view === "scm") remotes.update(repo);
       gitBadge.hidden = !repo.changes.length;
       gitBadge.textContent = repo.changes.length > 99 ? "99+" : String(repo.changes.length);
       if (previous?.root !== repo.root || JSON.stringify(previous.changes) !== JSON.stringify(repo.changes)) renderGit(repo);
@@ -561,6 +569,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     } catch (error) {
       if (seq !== gitSequence) return;
       repoState = undefined;
+      remotes.clear();
       resetHistory();
       if (activeChange) closeDiff(false);
       changes.replaceChildren();
@@ -708,6 +717,7 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     resetHistory();
     terminal.select(project?.root);
     repoState = undefined;
+    remotes.clear();
     closeDiff(false);
     changes.replaceChildren();
     info.textContent = "";
@@ -790,11 +800,14 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
       row.focus({ preventScroll: true });
     }
     get("repository-new-file").hidden = get("repository-new-directory").hidden = !menuTarget;
+    showMenu(menu, x, y);
+  }
+  function showMenu(menu: HTMLElement, x: number, y: number) {
     menu.showPopover();
     const bounds = menu.getBoundingClientRect();
     menu.style.left = `${Math.max(0, Math.min(x, innerWidth - bounds.width - 4))}px`;
     menu.style.top = `${Math.max(0, Math.min(y, innerHeight - bounds.height - 4))}px`;
-    menu.querySelector<HTMLButtonElement>("button:not([hidden])")!.focus();
+    menu.querySelector<HTMLButtonElement>("button:enabled:not([hidden])")?.focus();
   }
   panel.addEventListener("contextmenu", event => {
     if (view !== "explorer" || (event.target as HTMLElement).closest("input")) return;
@@ -803,14 +816,16 @@ export function setupRepository(loadPath: (path: string) => Promise<void>, resto
     const bounds = target.getBoundingClientRect();
     showExplorerMenu(target, event.clientX || bounds.left, event.clientY || bounds.bottom);
   });
-  menu.addEventListener("keydown", event => {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    event.preventDefault();
-    const buttons = Array.from(menu.querySelectorAll<HTMLButtonElement>("button:not([hidden])"));
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    buttons[(index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length].focus();
-  });
-  window.addEventListener("blur", () => menu.hidePopover());
+  for (const popup of [menu, remoteMenu]) {
+    popup.addEventListener("keydown", event => {
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      event.preventDefault();
+      const buttons = Array.from(popup.querySelectorAll<HTMLButtonElement>("button:enabled:not([hidden])"));
+      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      buttons[(index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+    });
+    window.addEventListener("blur", () => popup.hidePopover());
+  }
 
   function startCreating(directory: boolean) {
     if (!menuTarget) return;

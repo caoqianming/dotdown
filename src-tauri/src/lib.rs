@@ -156,6 +156,7 @@ pub fn run() {
             file_drag::drag_files,
             disk_changes::changed_directories,
             repository::repository_git,
+            repository::remotes::repository_remotes,
             repository::repository_history,
             repository::repository_commit_files,
             repository::repository_commit_file,
